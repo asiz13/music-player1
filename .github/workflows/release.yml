@@ -19,12 +19,21 @@ jobs:
           - os: windows-latest
             label: Windows
             command: npm run desktop:build:win
+            artifacts: |
+              release/SixDays-Windows-x64-Setup.exe
+              release/SixDays-Windows-x64-Portable.exe
           - os: macos-latest
             label: macOS
             command: npm run desktop:build:mac
+            artifacts: |
+              release/SixDays-macOS-universal.dmg
+              release/SixDays-macOS-universal.zip
           - os: ubuntu-latest
             label: Linux
             command: npm run desktop:build:linux
+            artifacts: |
+              release/SixDays-Linux-x86_64.AppImage
+              release/SixDays-Linux-x86_64.deb
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
@@ -46,7 +55,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.label }}
-          path: release/*
+          path: ${{ matrix.artifacts }}
           if-no-files-found: error
 
   android:

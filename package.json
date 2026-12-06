@@ -27,7 +27,7 @@
     "musicfree:bundle": "node scripts/bundle-musicfree-plugins.mjs",
     "musicfree:vendor": "node scripts/bundle-musicfree-vendor.mjs",
     "android:sync": "npm run web:sync && cap sync android",
-    "android:apk": "npm run android:sync && cd android && gradlew.bat assembleDebug"
+    "android:apk": "npm run android:sync && node scripts/build-android.mjs"
   },
   "dependencies": {
     "@capacitor/android": "8.6.2",
