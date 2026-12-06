@@ -1,0 +1,115 @@
+{
+  "name": "six-days-music",
+  "version": "1.4.0",
+  "private": true,
+  "description": "六日 - MusicFree 音源驱动的搜索、歌单与音乐播放器",
+  "main": "electron/main.cjs",
+  "author": "asiz13",
+  "license": "Apache-2.0",
+  "scripts": {
+    "web:sync": "npm run musicfree:vendor && node scripts/sync-web.mjs",
+    "web:serve": "node scripts/serve-web.mjs",
+    "desktop:dev": "electron .",
+    "desktop:build:win": "electron-builder --win",
+    "desktop:build:mac": "electron-builder --mac --universal",
+    "desktop:build:linux": "electron-builder --linux",
+    "test:desktop": "node scripts/test-electron.mjs",
+    "pages:build": "node scripts/build-pages.mjs",
+    "test:player": "node scripts/test-player-regressions.mjs",
+    "test:musicfree": "node scripts/test-musicfree-runtime.mjs",
+    "test:musicfree-ui": "node scripts/test-musicfree-ui.mjs",
+    "test:media": "node scripts/test-media-proxy.mjs",
+    "test:live": "node scripts/test-musicfree-live.mjs",
+    "musicfree:bundle": "node scripts/bundle-musicfree-plugins.mjs",
+    "musicfree:vendor": "node scripts/bundle-musicfree-vendor.mjs",
+    "android:sync": "npm run web:sync && cap sync android",
+    "android:apk": "npm run android:sync && cd android && gradlew.bat assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.6.2",
+    "@capacitor/core": "8.6.2",
+    "big-integer": "1.6.52",
+    "cheerio": "1.0.0-rc.12",
+    "crypto-js": "4.2.0",
+    "dayjs": "1.11.21",
+    "he": "1.2.0",
+    "qs": "6.15.3",
+    "webdav": "5.10.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.2",
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "playwright": "1.62.1"
+  },
+  "build": {
+    "appId": "io.github.asiz13.sixdays",
+    "productName": "六日",
+    "asar": true,
+    "directories": {
+      "output": "release",
+      "buildResources": "build-resources"
+    },
+    "files": [
+      "electron/**/*",
+      "index.html",
+      "css/**/*",
+      "js/**/*",
+      "vendor/**/*",
+      "musicfree-plugin-catalog.js",
+      "musicfree-worker.js",
+      "app-icon.png",
+      "pikachu.gif",
+      "drop1.png",
+      "drop2.png",
+      "drop3.png",
+      "drop4.png",
+      "drop5.png",
+      "drop6.png",
+      "package.json"
+    ],
+    "win": {
+      "icon": "app-icon.png",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "artifactName": "SixDays-Windows-x64-Setup.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "六日"
+    },
+    "portable": {
+      "artifactName": "SixDays-Windows-x64-Portable.${ext}"
+    },
+    "mac": {
+      "icon": "app-icon.png",
+      "category": "public.app-category.music",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "artifactName": "SixDays-macOS-${arch}.${ext}",
+      "identity": null
+    },
+    "linux": {
+      "icon": "app-icon.png",
+      "category": "AudioVideo",
+      "target": [
+        "AppImage",
+        "deb",
+        "tar.gz"
+      ]
+    },
+    "appImage": {
+      "artifactName": "SixDays-Linux-x86_64.AppImage"
+    },
+    "deb": {
+      "artifactName": "SixDays-Linux-x86_64.deb"
+    }
+  }
+}

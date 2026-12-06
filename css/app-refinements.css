@@ -1,0 +1,754 @@
+/* Latest player, rain, lyric, and ringtone refinements. */
+/* Dense rain keeps the source artwork intact; only its rendered width changes per drop. */
+.rain-drop > img {
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  transform-origin: 50% 64%;
+  opacity: var(--rain-frame-opacity, .94);
+  animation: rain-frame-morph var(--duration, 20s) linear var(--delay, 0s) infinite;
+}
+body[data-view] .rain-drop > img:first-child {
+  animation-name: rain-frame-morph;
+}
+.rain-field-under .rain-drop {
+  filter: blur(calc(var(--blur, 0px) + .08px)) saturate(.92) contrast(1.08);
+}
+
+/* Equal lyric distances share one diagonal offset toward the lower-right. */
+body[data-view="player"] .lyrics-inner {
+  perspective: clamp(680px, 68vw, 980px);
+  perspective-origin: var(--ring-perspective-x, 72%) var(--ring-perspective-y, 45%);
+}
+body[data-view="player"] .lyrics-line {
+  transform:
+    translate3d(
+      calc(-50% + var(--ring-center-x, 0px) + var(--ring-x, 0px) + var(--dist, 0px)),
+      calc(-50% + var(--ring-center-y, 0px) + var(--ring-y, 0px) + var(--dist, 0px)),
+      var(--ring-z, 0px)
+    )
+    rotateX(var(--ring-tilt-x, 0deg))
+    rotateY(var(--ring-rotate, 0deg))
+    rotateZ(var(--ring-tilt-z, 0deg))
+    scale(var(--ring-scale, .82));
+  transform-origin: 50% 50%;
+  transition:
+    transform .24s cubic-bezier(.16,.78,.24,1),
+    opacity .2s ease,
+    font-size .22s ease,
+    color .2s ease;
+}
+body[data-rain-effect="true"] .rain-drop > img:nth-child(3) {
+  opacity: var(--rain-frame-opacity, .94);
+}
+body[data-material-style="liquid"] .rain-drop {
+  opacity: calc(var(--rain-opacity, .85) * .9);
+  filter: blur(calc(var(--blur, 0px) + .12px)) saturate(1.02) contrast(1.1)
+    drop-shadow(0 1px 2px rgba(255,255,255,.34));
+}
+body[data-material-style="glass"] .rain-drop {
+  opacity: var(--rain-opacity, .85);
+  filter: blur(var(--blur, 0px)) saturate(1.35) contrast(1.08)
+    drop-shadow(0 1px 4px rgba(255,255,255,.5));
+}
+body[data-view="player"] .lyrics-line.active {
+  min-height: 38px;
+  padding: 7px 10px;
+  border-radius: 12px;
+}
+
+body[data-view="player"] .lyrics-line {
+  text-align: right;
+}
+body[data-view="player"] .lyric-text {
+  position: relative;
+  isolation: isolate;
+  display: block;
+  width: 100%;
+  min-height: 1.2em;
+  overflow: visible;
+  white-space: nowrap;
+  text-align: right;
+  letter-spacing: 0;
+  transform: scaleX(var(--lyric-fit-scale, 1));
+  transform-origin: right center;
+}
+body[data-view="player"] .lyric-char {
+  display: inline-block;
+  white-space: pre;
+  color: var(--lyric-unplayed-color, #9d98a0);
+  -webkit-text-fill-color: currentColor;
+  filter: none;
+  transition: none;
+}
+.lyrics-line,
+body[data-view="player"] .lyrics-line {
+  color: var(--lyric-unplayed-color, #9d98a0);
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  -webkit-text-fill-color: currentColor;
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+  filter: none;
+  mix-blend-mode: normal;
+}
+.lyrics-line.active,
+body[data-view="player"] .lyrics-line.active {
+  color: var(--lyric-played-color, #17151a);
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  -webkit-text-fill-color: currentColor;
+  text-shadow: none;
+  filter: none;
+  mix-blend-mode: normal;
+}
+body[data-view="player"] .lyrics-line.active .lyric-text {
+  max-height: none;
+  overflow: visible;
+  color: inherit;
+  -webkit-text-fill-color: currentColor;
+  background: none;
+  filter: none;
+  animation: none;
+  transform-origin: right center;
+}
+
+/* The seek handle adopts the selected-lyric glass frame instead of a round point. */
+body[data-view="player"] .progress-handle {
+  width: 14px;
+  height: 18px;
+  border: 1px solid rgba(255,255,255,.62);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--text-color) 10%, rgba(255,255,255,.14));
+  transform: translate(-50%,-50%) scale(.94);
+  box-shadow:
+    inset 0 1px 1px rgba(255,255,255,.48),
+    0 3px 10px rgba(42,35,48,.14);
+  -webkit-backdrop-filter: blur(5px) saturate(155%);
+  backdrop-filter: blur(5px) saturate(155%);
+}
+body[data-view="player"] .progress-handle::before {
+  inset: 2px;
+  border-radius: 3px;
+  background: linear-gradient(145deg, rgba(255,255,255,.28), transparent 45%, rgba(255,255,255,.1));
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.11);
+}
+body[data-view="player"] .progress-handle::after { display: none; }
+body[data-view="player"] .progress-bar-wrapper.is-seeking .progress-handle {
+  width: 18px;
+  height: 22px;
+  border-color: rgba(255,255,255,.82);
+  border-radius: 6px;
+  transform: translate(-50%,-50%) scale(1);
+  box-shadow:
+    inset 0 1px 1px rgba(255,255,255,.54),
+    0 0 0 1px color-mix(in srgb, var(--accent-color) 28%, transparent),
+    0 5px 14px rgba(42,35,48,.16);
+}
+
+/* A missing or broken cover becomes a playable-looking vinyl with a real centre hole. */
+body[data-cover-state="fallback"] #cover-img {
+  display: none !important;
+}
+body[data-cover-state="fallback"] .cover-placeholder {
+  display: flex !important;
+}
+body[data-cover-state="fallback"] .cover-placeholder .cover-disc {
+  display: block;
+}
+body[data-cover-state="fallback"] .cover-placeholder > .icon,
+body[data-cover-state="fallback"] .cover-placeholder [data-i18n="coverHint"] {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body[data-view="player"] .lyric-text::after {
+    animation: none !important;
+  }
+}
+
+/* Keep one 3D owner for each row. Text-level motion must not overwrite row placement. */
+body[data-view="player"] .lyrics-inner {
+  perspective: clamp(680px, 68vw, 980px);
+  perspective-origin: var(--ring-perspective-x, 72%) var(--ring-perspective-y, 45%);
+}
+body[data-view="player"] .lyrics-line,
+body[data-view="player"] .lyrics-line.active {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  overflow: visible;
+  text-align: right;
+  transform-origin: 100% 50%;
+  animation: none !important;
+  transition:
+    transform .3s cubic-bezier(.18,.78,.24,1),
+    opacity .22s ease,
+    font-size .24s ease,
+    color .2s ease;
+}
+body[data-view="player"] .lyrics-line.active::after {
+  display: none !important;
+}
+body[data-view="player"] .lyrics-lines.is-ring-positioning .lyrics-line {
+  transition: none !important;
+}
+body[data-view="player"] .lyric-text,
+body[data-view="player"] .lyrics-line.active .lyric-text {
+  position: relative;
+  isolation: isolate;
+  display: block;
+  width: 100%;
+  min-height: 1.2em;
+  max-height: none;
+  overflow: visible;
+  color: inherit;
+  -webkit-text-fill-color: currentColor;
+  background: none;
+  filter: none;
+  white-space: nowrap;
+  text-align: right;
+  letter-spacing: 0;
+  animation: none !important;
+  transform: scaleX(var(--lyric-fit-scale, 1));
+  transform-origin: right center;
+}
+body[data-view="player"] .lyric-char {
+  position: relative;
+  z-index: 1;
+  display: inline-block;
+  white-space: pre;
+  color: var(--lyric-unplayed-color, #9d98a0);
+  -webkit-text-fill-color: currentColor;
+  filter: none;
+  transition: none;
+  animation: none;
+}
+body[data-view="player"] .lyric-text::after {
+  content: none;
+}
+body[data-view="player"] .lyrics-line.active .lyric-char.is-played {
+  color: var(--lyric-played-color, #17151a);
+}
+body[data-view="player"] .lyrics-line.active .lyric-char.is-current {
+  background-image: linear-gradient(
+    90deg,
+    var(--lyric-played-color, #17151a) var(--lyric-fill-start, 0%),
+    var(--lyric-unplayed-color, #9d98a0) var(--lyric-fill-end, 0%)
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: active-lyric-bounce .52s cubic-bezier(.36,.02,.24,1) infinite;
+  will-change: transform;
+}
+@keyframes active-lyric-bounce {
+  0%,
+  100% { transform: translate3d(0,0,0); }
+  38% { transform: translate3d(0,-1.8px,0); }
+  70% { transform: translate3d(0,.65px,0); }
+}
+
+/* Favorite and download live with the transport controls on every viewport. */
+body[data-view="player"] .control-main {
+  justify-content: space-between;
+  gap: 4px;
+}
+body[data-view="player"] .control-main .btn {
+  width: 38px;
+  height: 38px;
+}
+body[data-view="player"] .control-main .play-btn {
+  width: 52px;
+  height: 52px;
+}
+body[data-view="player"] .control-main #fav-btn,
+body[data-view="player"] .control-main #download-btn {
+  color: color-mix(in srgb, var(--text-color) 76%, transparent);
+}
+body[data-view="player"] .control-main #fav-btn.btn-fav-active {
+  color: var(--accent-color);
+}
+body[data-view="player"] .control-main #fav-btn .icon,
+body[data-view="player"] .control-main #download-btn .icon {
+  width: 18px;
+  height: 18px;
+}
+.settings-compact-select {
+  min-width: 76px;
+  min-height: 36px;
+  padding: 6px 26px 6px 10px;
+  border: 1px solid var(--line-color);
+  border-radius: 9px;
+  background: var(--glass-light);
+  color: var(--text-color);
+  font: inherit;
+}
+.floating-lyrics-palette {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line-color);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .28);
+}
+.floating-lyrics-palette span {
+  width: 22px;
+  height: 22px;
+  border: 1px solid rgba(255, 255, 255, .62);
+  border-radius: 50%;
+  background: var(--palette-color, transparent);
+}
+@media (max-width: 560px) {
+  body[data-view="player"] .control-main .btn {
+    width: 34px;
+    height: 34px;
+  }
+  body[data-view="player"] .control-main .play-btn {
+    width: 48px;
+    height: 48px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body[data-view="player"] .lyric-text::after,
+  body[data-view="player"] .lyric-char.is-current {
+    animation: none !important;
+  }
+}
+
+@media (max-width: 560px) {
+  .bulk-selection-toolbar {
+    flex-wrap: wrap;
+    overflow: visible;
+    row-gap: 6px;
+    padding: 6px 0 8px;
+  }
+  .bulk-selection-toolbar .btn {
+    min-height: 36px;
+    flex: 0 0 auto;
+    padding: 7px 9px;
+    font-size: calc(11px * var(--app-font-scale, 1));
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+  .bulk-selection-toolbar .icon {
+    width: 15px;
+    height: 15px;
+    flex: 0 0 15px;
+  }
+  .bulk-selection-toolbar .selection-count {
+    min-width: 0;
+    flex: 1 1 auto;
+    margin-left: 0;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .bulk-selection-toolbar .playlist-list-controls {
+    flex: 1 0 100%;
+    margin-left: 0;
+    justify-content: flex-end;
+  }
+}
+
+body[data-view="player"] .lyrics-line,
+body[data-view="player"] .lyrics-line.active {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+body[data-view="player"] .lyrics-line.active {
+  font-size: var(--lyrics-font-size, 18px) !important;
+  line-height: 1.3;
+}
+body[data-view="player"] .lyric-text,
+body[data-view="player"] .lyrics-line.active .lyric-text {
+  width: 100%;
+  max-height: none;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: inherit;
+  text-overflow: clip;
+  transform: none !important;
+}
+body[data-view="player"] .lyric-char {
+  white-space: pre;
+}
+
+.local-delete-modal { width: min(430px, calc(100vw - 28px)); }
+.local-delete-track {
+  margin: 12px 0 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-color);
+  border-radius: 10px;
+  background: var(--glass-light);
+}
+.local-delete-track strong {
+  display: block;
+  overflow: hidden;
+  color: var(--text-color);
+  font-size: calc(14px * var(--app-font-scale, 1));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.local-delete-track small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted-color);
+  font-size: calc(11px * var(--app-font-scale, 1));
+  line-height: 1.45;
+}
+.local-delete-options {
+  display: grid;
+  gap: 8px;
+}
+.local-delete-option {
+  display: flex;
+  min-height: 52px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-color);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--glass-light) 72%, transparent);
+  color: var(--text-color);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.local-delete-option:hover { border-color: var(--accent-color); }
+.local-delete-option:disabled { opacity: .48; cursor: not-allowed; }
+.local-delete-option .icon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  color: var(--accent-color);
+}
+.local-delete-option span { display: grid; min-width: 0; gap: 2px; }
+.local-delete-option strong { font-size: calc(13px * var(--app-font-scale, 1)); }
+.local-delete-option small {
+  color: var(--muted-color);
+  font-size: calc(10px * var(--app-font-scale, 1));
+  line-height: 1.4;
+}
+
+.ringtone-range-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 3400;
+  display: grid;
+  visibility: hidden;
+  place-items: center;
+  padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+    max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  background: rgba(50, 47, 54, .28);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .2s ease, visibility .2s ease;
+}
+.ringtone-range-backdrop.show {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+#ringtone-range-panel {
+  position: relative;
+  display: flex;
+  width: var(--ringtone-panel-width, min(680px, calc(100vw - 24px)));
+  height: var(--ringtone-panel-height, min(52vh, 390px));
+  min-width: min(300px, calc(100vw - 24px));
+  min-height: min(250px, calc(100dvh - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line-color);
+  border-radius: 20px;
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--glass-color) 90%, white), var(--glass-light)),
+    var(--gradient-bg);
+  box-shadow: 0 24px 60px rgba(40, 34, 44, .24);
+  color: var(--text-color);
+  transform: scale(.96);
+  transition: transform .22s cubic-bezier(.2, .7, .2, 1);
+}
+.ringtone-range-backdrop.show #ringtone-range-panel { transform: scale(1); }
+.ringtone-range-backdrop.is-resizing #ringtone-range-panel {
+  transition: transform .22s cubic-bezier(.2, .7, .2, 1);
+}
+.ringtone-range-toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px 0 18px;
+}
+.ringtone-range-toolbar-title {
+  overflow: hidden;
+  color: var(--muted-color);
+  font-size: calc(11px * var(--app-font-scale, 1));
+  letter-spacing: .04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ringtone-range-window-actions { display: flex; flex: 0 0 auto; gap: 4px; }
+.ringtone-range-tool {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted-color);
+  cursor: pointer;
+  touch-action: none;
+}
+.ringtone-range-tool:hover,
+.ringtone-range-tool:focus-visible {
+  border-color: var(--line-color);
+  background: var(--glass-light);
+  color: var(--text-color);
+  outline: none;
+}
+#ringtone-range-resize { cursor: nwse-resize; }
+.ringtone-range-tool .icon { width: 18px; height: 18px; }
+.ringtone-range-body {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 10px clamp(18px, 5vw, 44px) 8px;
+}
+.ringtone-range-heading { min-width: 0; text-align: center; }
+.ringtone-range-kicker {
+  display: block;
+  color: var(--muted-color);
+  font-size: calc(11px * var(--app-font-scale, 1));
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.ringtone-range-heading h2 {
+  max-width: 100%;
+  margin: 3px 0 0;
+  overflow: hidden;
+  color: var(--text-color);
+  font-size: calc(14px * var(--app-font-scale, 1));
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ringtone-range-heading p {
+  margin: 4px 0 0;
+  color: var(--muted-color);
+  font-size: calc(11px * var(--app-font-scale, 1));
+  line-height: 1.45;
+}
+.ringtone-range-lyrics {
+  position: relative;
+  min-height: 92px;
+  flex: 1 1 auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--line-color) 78%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--glass-light) 58%, transparent);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  touch-action: pan-y;
+}
+.ringtone-range-lyric {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-color);
+  font: inherit;
+  font-size: calc(13px * var(--app-font-scale, 1));
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+}
+.ringtone-range-lyric:hover,
+.ringtone-range-lyric:focus-visible {
+  background: color-mix(in srgb, var(--glass-color) 52%, transparent);
+  color: var(--text-color);
+  outline: none;
+}
+.ringtone-range-lyric.is-active {
+  background: color-mix(in srgb, var(--text-color) 12%, var(--glass-light));
+  color: var(--text-color);
+}
+.ringtone-range-lyric.is-start {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--accent-color) 72%, transparent);
+}
+.ringtone-range-lyric.is-end {
+  box-shadow: inset -3px 0 0 color-mix(in srgb, var(--text-color) 44%, transparent);
+}
+.ringtone-range-lyric.is-start.is-end {
+  box-shadow:
+    inset 3px 0 0 color-mix(in srgb, var(--accent-color) 72%, transparent),
+    inset -3px 0 0 color-mix(in srgb, var(--text-color) 44%, transparent);
+}
+.ringtone-range-lyric-time {
+  color: var(--muted-color);
+  font-size: calc(10px * var(--app-font-scale, 1));
+  font-variant-numeric: tabular-nums;
+}
+.ringtone-range-lyric-text { min-width: 0; }
+.ringtone-range-lyric-role {
+  padding: 2px 6px;
+  border: 1px solid var(--line-color);
+  border-radius: 999px;
+  color: var(--muted-color);
+  font-size: calc(9px * var(--app-font-scale, 1));
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.ringtone-range-lyric-role[hidden] { display: none; }
+.ringtone-range-lyric-empty {
+  display: grid;
+  min-height: 76px;
+  place-items: center;
+  padding: 14px;
+  color: var(--muted-color);
+  font-size: calc(12px * var(--app-font-scale, 1));
+  line-height: 1.55;
+  text-align: center;
+}
+.ringtone-range-selector { display: grid; gap: 12px; }
+#ringtone-range-track {
+  position: relative;
+  height: 34px;
+  touch-action: none;
+  cursor: pointer;
+}
+#ringtone-range-track::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted-color) 18%, transparent);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+#ringtone-range-selected {
+  position: absolute;
+  top: 50%;
+  z-index: 1;
+  height: 9px;
+  min-width: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-color) 38%, #888 62%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .24);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.ringtone-range-handle {
+  position: absolute;
+  top: 50%;
+  z-index: 3;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 2px solid color-mix(in srgb, var(--text-color) 54%, white);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--glass-color) 82%, white);
+  box-shadow: 0 4px 12px rgba(42, 35, 48, .2);
+  transform: translate(-50%, -50%);
+  cursor: ew-resize;
+  touch-action: none;
+}
+.ringtone-range-handle::after {
+  content: "";
+  position: absolute;
+  inset: 8px 9px;
+  border-right: 1.5px solid var(--text-color);
+  border-left: 1.5px solid var(--text-color);
+  opacity: .62;
+}
+.ringtone-range-handle:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 3px;
+}
+.ringtone-range-values {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 14px;
+}
+.ringtone-range-values > div {
+  display: grid;
+  gap: 3px;
+  color: var(--muted-color);
+  font-size: calc(10px * var(--app-font-scale, 1));
+}
+.ringtone-range-values > div:last-child { text-align: right; }
+.ringtone-range-values strong {
+  color: var(--text-color);
+  font-size: calc(15px * var(--app-font-scale, 1));
+  font-variant-numeric: tabular-nums;
+}
+.ringtone-range-duration {
+  padding: 5px 10px;
+  border: 1px solid var(--line-color);
+  border-radius: 999px;
+  color: var(--text-color);
+  font-size: calc(11px * var(--app-font-scale, 1));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ringtone-range-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px 14px 18px;
+  border-top: 1px solid color-mix(in srgb, var(--line-color) 72%, transparent);
+}
+.ringtone-range-summary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted-color);
+  font-size: calc(11px * var(--app-font-scale, 1));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ringtone-range-buttons { display: flex; flex: 0 0 auto; gap: 7px; }
+.ringtone-range-buttons .btn { min-height: 36px; padding: 7px 13px; }
+.ringtone-range-buttons #ringtone-range-confirm {
+  background: transparent;
+  box-shadow: none;
+}
+@media (max-width: 560px) {
+  #ringtone-range-panel {
+    width: var(--ringtone-panel-width, calc(100vw - 20px));
+    height: var(--ringtone-panel-height, min(50vh, 360px));
+  }
+  .ringtone-range-body { gap: 9px; padding: 8px 18px; }
+  .ringtone-range-lyrics { min-height: 82px; }
+  .ringtone-range-actions { align-items: stretch; flex-direction: column; }
+  .ringtone-range-summary { text-align: center; }
+  .ringtone-range-buttons { justify-content: flex-end; }
+}

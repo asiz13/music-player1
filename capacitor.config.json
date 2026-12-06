@@ -1,0 +1,14 @@
+{
+  "appId": "com.charlespikachu.musicsquare",
+  "appName": "六日",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#f4edf1",
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 0
+    }
+  }
+}

@@ -1,3 +1,20 @@
+# Mobile app build output
+node_modules/
+www/
+release/
+.pages-dist/
+*.log
+.qa-*
+.dsh-write-probe.txt
+/$null
+/x.category
+/{if(e){res.statusCode
+music-square-*.apk
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/build/
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
@@ -153,6 +170,8 @@ venv.bak/
 
 # mkdocs documentation
 /site
+!/site/
+!/site/**
 
 # mypy
 .mypy_cache/
