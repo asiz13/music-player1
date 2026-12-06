@@ -629,7 +629,7 @@ function toggleFavoriteCurrent(){
   const tr=state.currentTrack; if(!tr)return;
   const i=state.favorites.findIndex(x=>x.uid===tr.uid);
   if(i>=0){state.favorites.splice(i,1);showToast(t('toastRemovedFavorite'));}
-  else{state.favorites.push(tr);showToast(t('toastAddedFavorite'));}
+  else{state.favorites.push(cloneTrackForFavorites(tr));showToast(t('toastAddedFavorite'));}
   saveLibraryToStorage();
   updateMainFavButton();
   renderPlaylistList();
@@ -665,8 +665,13 @@ async function addDownloadedTrack(track,result={},blob=null){
     item.downloadSourceUid===track.uid &&
     String(item.downloadQuality||item.quality||'default')===downloadQuality
   );
-  if(existing)return existing;
+  if(existing){
+    if(!normalizedTrackTimestamp(existing.downloadedAt))existing.downloadedAt=Date.now();
+    if(!normalizedTrackTimestamp(existing.playlistAddedAt))existing.playlistAddedAt=existing.downloadedAt;
+    return existing;
+  }
   const uid=`local-download-${crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(16).slice(2)}`;
+  const downloadedAt=Date.now();
   const localTrack={
     uid,
     source:'local',
@@ -681,7 +686,9 @@ async function addDownloadedTrack(track,result={},blob=null){
     lrc:track.lrc||'',
     nativeUri:result.uri||'',
     localFileName:result.name||downloadFileName(track),
-    detailsLoaded:true
+    detailsLoaded:true,
+    downloadedAt,
+    playlistAddedAt:downloadedAt
   };
   if(blob){
     localTrack.localFileKey=uid;

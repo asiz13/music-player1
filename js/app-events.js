@@ -344,8 +344,9 @@ function setupEvents(){
   document.querySelectorAll('.dock-nav-button').forEach(button=>{
     button.addEventListener('click',()=>{
       if(button.dataset.view==='home'){
-        if(document.body.dataset.view==='player')setPlayerStage(false);
-        else showPersonalHome();
+        const inPlayer=document.body.dataset.view==='player';
+        if(inPlayer&&!revealCurrentTrackInLibrary())setPlayerStage(false);
+        else if(!inPlayer)showPersonalHome();
       }else setPlayerStage(true);
       document.querySelector('#app-dock').classList.remove('search-open');
       document.querySelector('#dock-search-slot').classList.remove('sources-open');

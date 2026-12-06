@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -32,5 +32,10 @@ for (const entry of appEntries) {
   if (!existsSync(source)) throw new Error(`Missing web app entry: ${entry}`);
   cpSync(source, path.join(appOutput, entry), { recursive: true });
 }
+
+copyFileSync(
+  path.join(root, 'node_modules/crypto-js/crypto-js.js'),
+  path.join(appOutput, 'vendor/crypto-js.js')
+);
 
 console.log(`GitHub Pages output ready: ${output}`);

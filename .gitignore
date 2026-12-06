@@ -8,7 +8,7 @@ release/
 .dsh-write-probe.txt
 /$null
 /x.category
-/{if(e){res.statusCode
+/\{if\(e\)\{res.statusCode
 music-square-*.apk
 android/.gradle/
 android/build/

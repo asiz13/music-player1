@@ -1704,10 +1704,16 @@ body { background: var(--gradient-bg); transition: background .35s ease; }
   background: transparent;
   transition: background .18s ease, border-color .18s ease;
 }
-.track-item:hover, .track-item.playing {
+.track-item:hover {
   transform: none;
   border-color: var(--line-color);
   background: var(--glass-light);
+  box-shadow: none;
+}
+.track-item.playing {
+  transform: none;
+  border-color: var(--line-color);
+  background: rgba(128, 128, 128, .14);
   box-shadow: none;
 }
 .track-index { width: 26px; color: var(--muted-color); font-size: calc(12px * var(--app-font-scale, 1)); }

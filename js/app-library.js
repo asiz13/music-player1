@@ -157,6 +157,7 @@ async function importLocalAudio(fileList){
     file
   ]));
   const playlist=createLocalImportPlaylist();
+  const playlistAddedAt=Date.now();
   let imported=0;
   let lyricsMatched=0;
   for(const file of audioFiles){
@@ -166,11 +167,12 @@ async function importLocalAudio(fileList){
     const relativePath=file.relativePath||file.webkitRelativePath||file.name;
     const lyricFile=lyricsByPath.get(normalizeLocalTrackName(relativePath));
     const lyricKey=lyricFile?`lrc-${key}`:'';
+    const importedAt=Number(file.lastModified)>0?Number(file.lastModified):playlistAddedAt;
     const track={
       uid:key,source:'local',localFileKey:key,title:parts.length>1?parts[1]:base,
       localFileName:file.name,localRelativePath:relativePath,artist:parts.length>1?parts[0]:'本地文件',album:'',cover:null,
       lrc:lyricFile?await readLrcText(lyricFile):await readEmbeddedLyrics(file),lrcFileKey:lyricKey||undefined,
-      audioUrl:URL.createObjectURL(file),detailsLoaded:true
+      audioUrl:URL.createObjectURL(file),detailsLoaded:true,importedAt,playlistAddedAt
     };
     try{await saveLocalFile(key,file);}catch(e){console.warn('local audio save failed',e);}
     if(lyricFile){
@@ -179,7 +181,7 @@ async function importLocalAudio(fileList){
     }
     state.trackMap.set(key,track);
     if(!playlist.tracks.some(item=>item.uid===key)){
-      playlist.tracks.push(track);
+      playlist.tracks.push(cloneTrackForPlaylist(track,playlistAddedAt));
       imported++;
     }
   }
@@ -197,6 +199,7 @@ async function importNativeFileEntries(files,lyricsOnly=false){
   const lyricFiles=entries.filter(file=>file.kind==='lyrics');
   const audioFiles=lyricsOnly?[]:entries.filter(file=>file.kind==='audio');
   const playlist=audioFiles.length?createLocalImportPlaylist():null;
+  const playlistAddedAt=Date.now();
   let imported=0;
   for(const file of audioFiles){
     const base=file.name.replace(/\.[^.]+$/,'');
@@ -219,18 +222,20 @@ async function importNativeFileEntries(files,lyricsOnly=false){
       cover:null,
       lrc:file.lyrics||'',
       duration:Number(file.durationMs)>0?Number(file.durationMs)/1000:undefined,
-      detailsLoaded:true
+      detailsLoaded:true,
+      importedAt:playlistAddedAt
     };
     track.title=title;
     track.artist=artist;
     track.album=file.album||track.album||'';
     if(Number(file.durationMs)>0)track.duration=Number(file.durationMs)/1000;
     track.localRelativePath=trackPath;
+    if(!normalizedTrackTimestamp(track.importedAt))track.importedAt=playlistAddedAt;
     if(lyricMatch?.text)track.lrc=lyricMatch.text;
     else if(file.lyrics)track.lrc=file.lyrics;
     state.trackMap.set(track.uid,track);
     if(playlist&&!playlist.tracks.some(item=>item.uid===track.uid)){
-      playlist.tracks.push(track);
+      playlist.tracks.push(cloneTrackForPlaylist(track,playlistAddedAt));
       imported++;
     }
   }
@@ -431,6 +436,8 @@ async function importProviderPlaylist(provider,rawInput){
       });
     }
     if(!tracks.length)throw new Error('empty playlist');
+    const playlistAddedAt=Date.now();
+    tracks=tracks.map(track=>({...track,playlistAddedAt}));
     const playlist={id:`pl-${provider}-${id}-${Date.now()}`,name,tracks};
     tracks.forEach(track=>state.trackMap.set(track.uid,track));
     state.playlists.unshift(playlist);
@@ -456,9 +463,9 @@ async function importProviderPlaylist(provider,rawInput){
   }
 }
 
-function selectLibrary(type,playlistId){
+function selectLibrary(type,playlistId,options={}){
   const tabName=type==='playlist'?'playlists':type;
-  state.libraryPage=1;
+  state.libraryPage=Math.max(1,Number(options.page)||1);
   state.selectionMode=false;
   state.selectedTracks.clear();
   document.querySelectorAll('.playlist-tab').forEach(tab=>tab.classList.toggle('active',tab.dataset.tab===tabName));
@@ -467,12 +474,20 @@ function selectLibrary(type,playlistId){
   if(type==='playlist'&&playlistId){
     state.selectedPlaylistId=playlistId;
     dom.playlistHeaderSelect.value=playlistId;
-    state.playContext={type:'playlist',index:-1,playlistId};
+    state.playContext={
+      type:'playlist',
+      index:Number.isInteger(options.playContextIndex)?options.playContextIndex:-1,
+      playlistId
+    };
   }else{
-    state.playContext={type,index:-1,playlistId:null};
+    state.playContext={
+      type,
+      index:Number.isInteger(options.playContextIndex)?options.playContextIndex:-1,
+      playlistId:null
+    };
   }
   document.body.dataset.view='home';
-  renderPlaylistList();
+  renderPlaylistList({revealTrackUid:options.revealTrackUid||''});
   dom.playlistHeaderSelect.value=type==='favorites'
     ?FAVORITES_PLAYLIST_ID
     :type==='playlist'?playlistId||'':'';

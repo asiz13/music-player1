@@ -909,7 +909,7 @@ function addMenuTrackToPlaylist(){
     closeTrackActions();
     return;
   }
-  playlist.tracks.push(activeMenuTrack);
+  playlist.tracks.push(cloneTrackForPlaylist(activeMenuTrack));
   saveLibraryToStorage();
   closeTrackActions();
   renderPlaylistList();

@@ -20,6 +20,8 @@ const html = (await readFile(resolve(root, 'index.html'), 'utf8')).replace(
     openRingtoneRangePicker,closeRingtoneRangePicker,renderRingtoneRangePicker,openTrackActions,openLocalDeleteDialog,
     formatMusicFreeSearchFailure,recordMusicFreeSearchFailure,renderMusicFreeInstalled,serializeTrack,
     openDownloadQualityPicker,closeDownloadQualityPicker,downloadTrackAtQuality,addDownloadedTrack,
+    sortPlaylistDisplayTracks,playlistSourceChoices,openPlaylistSourceModal,closePlaylistSourceModal,
+    unifySelectedPlaylistSource,findTrackOnSource,currentTrackLibraryLocation,revealCurrentTrackInLibrary,
     getRingtonePickerState:()=>ringtonePickerState,
     getSchedulingState:()=>({lyricSyncFrame})};
    document.addEventListener('DOMContentLoaded',init);`
@@ -92,6 +94,10 @@ const pluginSource = await readFile(resolve(root,
   'android/app/src/main/java/com/charlespikachu/musicsquare/MusicSquarePlugin.java'), 'utf8');
 const manifestSource = await readFile(resolve(root, 'android/app/src/main/AndroidManifest.xml'), 'utf8');
 const refinementStyles = await readFile(resolve(root, 'css/app-refinements.css'), 'utf8');
+const cryptoRuntime = await readFile(resolve(root, 'vendor/crypto-js.js'), 'utf8');
+const vendorBundleScript = await readFile(resolve(root, 'scripts/bundle-musicfree-vendor.mjs'), 'utf8');
+const pagesBuildScript = await readFile(resolve(root, 'scripts/build-pages.mjs'), 'utf8');
+const musicFreeWorkerSource = await readFile(resolve(root, 'musicfree-worker.js'), 'utf8');
 
 async function setupTrack(page) {
   await page.evaluate(async () => {
@@ -155,6 +161,14 @@ try {
     'Page styles are linked from dedicated stylesheet files');
   assert.match(refinementStyles, /@keyframes active-lyric-bounce/);
   assert.match(refinementStyles, /animation: active-lyric-bounce/);
+  assert.match(cryptoRuntime, /CryptoJS/,
+    'CryptoJS is published as a static vendor runtime for web and GitHub Pages');
+  assert.match(vendorBundleScript, /copyFile\(\s*cryptoSource\s*,\s*cryptoOutput\s*\)/,
+    'The MusicFree vendor build copies CryptoJS beside the shared modules');
+  assert.match(pagesBuildScript, /node_modules\/crypto-js\/crypto-js\.js/);
+  assert.match(pagesBuildScript, /vendor\/crypto-js\.js/,
+    'The GitHub Pages build emits CryptoJS under the app vendor directory');
+  assert.match(musicFreeWorkerSource, /\.\/vendor\/crypto-js\.js/);
   assert.match(
     appSource,
     /const batchSize=publishedFirstBatch\?24:16;/,
@@ -276,7 +290,9 @@ try {
         escapeClosed,
         calls,
         savedCount: saved.length,
-        savedQualities: saved.map(item => item.downloadQuality).sort()
+        savedQualities: saved.map(item => item.downloadQuality).sort(),
+        downloadedTimestamps: saved.map(item => Number(item.downloadedAt)),
+        playlistTimestamps: saved.map(item => Number(item.playlistAddedAt))
       };
     } finally {
       downloadTrack = originalDownload;
@@ -297,6 +313,10 @@ try {
   assert.equal(qualityDownload.savedCount, 2,
     'Repeated downloads of one quality are deduplicated while another quality is kept separately');
   assert.deepEqual(qualityDownload.savedQualities, ['128k', '320k']);
+  assert.ok(qualityDownload.downloadedTimestamps.every(value => value > 0),
+    'Downloaded local songs retain their download time for playlist sorting');
+  assert.ok(qualityDownload.playlistTimestamps.every(value => value > 0),
+    'Downloaded local songs retain the time they entered the local playlist');
   const seed = {
     hue: 151, gradientColors: ['#f4dfed', '#d7f0e5', '#dce9f5'], lyricsFontSize: 24,
     unplayedLyricColor: '#ff8844', playedLyricColor: '#44aaff',
@@ -672,6 +692,167 @@ try {
   await page.locator('#playlist-header-select').selectOption('playlist-test');
   assert.equal(await page.locator('#playlist-header-select').inputValue(), 'playlist-test');
   console.log('PASS single playlist picker, favorites tree entry, and persistent rename');
+
+  const playlistSourceAndTime = await page.evaluate(async () => {
+    const t = window.__playerTest;
+    const online = {
+      uid: 'source-online', source: 'qq', title: '来源匹配测试', artist: '测试歌手',
+      playlistAddedAt: 1000
+    };
+    const localExisting = {
+      uid: 'source-local-existing', source: 'local', title: '本地另一首', artist: '测试歌手',
+      downloadedAt: 2000, playlistAddedAt: 900
+    };
+    const localCandidate = {
+      uid: 'source-local-match', source: 'local', title: '来源匹配测试', artist: '测试歌手',
+      nativeUri: 'content://music/source-local-match.mp3', downloadedAt: 5000, playlistAddedAt: 800
+    };
+    t.state.playlists = [
+      { id: 'source-main', name: '统一来源测试', tracks: [online, localExisting] },
+      { id: 'source-local-library', name: '本地库', tracks: [localCandidate] }
+    ];
+    t.state.favorites = [];
+    t.state.selectedPlaylistId = 'source-main';
+    t.state.playContext = { type: 'playlist', index: -1, playlistId: 'source-main' };
+    t.selectLibrary('playlist', 'source-main');
+    t.openPlaylistSourceModal();
+    const optionLabels = [...document.querySelectorAll('#playlist-source-options strong')]
+      .map(item => item.textContent);
+    const localOptionDetail = [...document.querySelectorAll('#playlist-source-options .playlist-source-item')]
+      .find(item => item.querySelector('strong')?.textContent === '本地歌曲')
+      ?.querySelector('small')?.textContent || '';
+    const modalShown = document.getElementById('playlist-source-modal').classList.contains('show');
+    const directLocalMatch = await t.findTrackOnSource(online, 'local');
+    await t.unifySelectedPlaylistSource('local');
+    const switchedToLocal = t.state.playlists[0].tracks[0];
+    t.closePlaylistSourceModal();
+
+    const originalFind = findTrackOnSource;
+    findTrackOnSource = async (track, source) => source === 'qq'
+      ? {
+          uid: 'source-online-replacement', source: 'qq', title: track.title, artist: track.artist,
+          playlistAddedAt: 9999
+        }
+      : originalFind(track, source);
+    const localOnly = {
+      uid: 'source-local-only', source: 'local', title: '本地切在线', artist: '测试歌手',
+      downloadedAt: 6000, playlistAddedAt: 1200
+    };
+    t.state.playlists[0].tracks = [localOnly];
+    t.state.playContext = { type: 'playlist', index: 0, playlistId: 'source-main' };
+    try {
+      await t.unifySelectedPlaylistSource('qq');
+    } finally {
+      findTrackOnSource = originalFind;
+    }
+    const switchedToOnline = t.state.playlists[0].tracks[0];
+    t.closePlaylistSourceModal();
+
+    const timed = [
+      { uid: 'time-old', source: 'qq', title: 'B', playlistAddedAt: 1000 },
+      { uid: 'time-local-download', source: 'local', title: 'C', downloadedAt: 5000, playlistAddedAt: 100 },
+      { uid: 'time-local-import', source: 'local', title: 'A', importedAt: 3000 },
+      { uid: 'time-undated', source: 'qq', title: 'D' }
+    ];
+    t.state.playlistSort = 'added-desc';
+    const newestFirst = t.sortPlaylistDisplayTracks(timed).map(track => track.uid);
+    t.state.playlistSort = 'added-asc';
+    const oldestFirst = t.sortPlaylistDisplayTracks(timed).map(track => track.uid);
+    const persisted = t.serializeTrack(timed[1]);
+    return {
+      optionLabels,
+      localOptionDetail,
+      modalShown,
+      directLocalMatch: directLocalMatch?.uid || '',
+      switchedToLocal: {
+        uid: switchedToLocal?.uid || '',
+        source: switchedToLocal?.source || '',
+        playlistAddedAt: switchedToLocal?.playlistAddedAt
+      },
+      switchedToOnline: {
+        uid: switchedToOnline?.uid || '',
+        source: switchedToOnline?.source || '',
+        playlistAddedAt: switchedToOnline?.playlistAddedAt
+      },
+      newestFirst,
+      oldestFirst,
+      persisted: {
+        downloadedAt: persisted.downloadedAt,
+        playlistAddedAt: persisted.playlistAddedAt
+      }
+    };
+  });
+  assert.equal(playlistSourceAndTime.modalShown, true,
+    'A playlist containing local songs opens the unified source picker');
+  assert.ok(playlistSourceAndTime.optionLabels.includes('本地歌曲'));
+  assert.match(playlistSourceAndTime.localOptionDetail, /\/2 首/,
+    'Unified source counts include every playlist track');
+  assert.equal(playlistSourceAndTime.directLocalMatch, 'source-local-match');
+  assert.deepEqual(playlistSourceAndTime.switchedToLocal, {
+    uid: 'source-local-match',
+    source: 'local',
+    playlistAddedAt: 1000
+  }, 'Online songs switch to local without losing their playlist-entry position or time');
+  assert.deepEqual(playlistSourceAndTime.switchedToOnline, {
+    uid: 'source-online-replacement',
+    source: 'qq',
+    playlistAddedAt: 1200
+  }, 'Local songs also switch back to an online source while preserving entry time');
+  assert.deepEqual(playlistSourceAndTime.newestFirst, [
+    'time-local-download', 'time-local-import', 'time-old', 'time-undated'
+  ]);
+  assert.deepEqual(playlistSourceAndTime.oldestFirst, [
+    'time-old', 'time-local-import', 'time-local-download', 'time-undated'
+  ]);
+  assert.deepEqual(playlistSourceAndTime.persisted, {
+    downloadedAt: 5000,
+    playlistAddedAt: 100
+  });
+  assert.equal(await page.locator('#playlist-sort-select option[value="duration-desc"]').count(), 0);
+  assert.equal(await page.locator('#playlist-sort-select option[value="added-desc"]').count(), 1);
+  console.log('PASS unified local/online source switching and playlist-entry time sorting');
+
+  const currentTrackReveal = await page.evaluate(() => {
+    const t = window.__playerTest;
+    const tracks = Array.from({ length: 25 }, (_, index) => ({
+      uid: `reveal-${index}`,
+      source: 'qq',
+      title: `定位歌曲 ${index + 1}`,
+      artist: '定位测试',
+      playlistAddedAt: (index + 1) * 1000
+    }));
+    t.state.playlists = [{ id: 'reveal-list', name: '定位歌单', tracks }];
+    t.state.favorites = [];
+    t.state.selectedPlaylistId = 'reveal-list';
+    t.state.playlistSort = 'added-desc';
+    t.state.playContext = { type: 'playlist', index: 12, playlistId: 'reveal-list' };
+    t.state.currentTrack = tracks[12];
+    document.body.dataset.view = 'player';
+    document.querySelector('.dock-nav-button[data-view="home"]').click();
+    const row = document.querySelector('.track-item.playing');
+    const style = row ? getComputedStyle(row) : null;
+    return {
+      view: document.body.dataset.view,
+      selectedPlaylistId: t.state.selectedPlaylistId,
+      page: t.state.libraryPage,
+      pageLabel: document.getElementById('playlist-page-label').textContent,
+      rowUid: row?.dataset.trackUid || '',
+      currentMarker: row?.dataset.currentTrack || '',
+      contextIndex: t.state.playContext.index,
+      background: style?.backgroundColor || ''
+    };
+  });
+  assert.equal(currentTrackReveal.view, 'home');
+  assert.equal(currentTrackReveal.selectedPlaylistId, 'reveal-list');
+  assert.equal(currentTrackReveal.page, 2);
+  assert.equal(currentTrackReveal.pageLabel, '2 / 3');
+  assert.equal(currentTrackReveal.rowUid, 'reveal-12');
+  assert.equal(currentTrackReveal.currentMarker, 'true');
+  assert.equal(currentTrackReveal.contextIndex, 12,
+    'Returning home keeps the active playback queue position');
+  assert.equal(currentTrackReveal.background, 'rgba(128, 128, 128, 0.14)');
+  console.log('PASS home navigation reveals the current song, page, and muted gray row');
+  await page.locator('#library-toggle-btn').click();
 
   await page.evaluate(() => {
     const t = window.__playerTest;

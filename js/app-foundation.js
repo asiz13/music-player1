@@ -76,6 +76,42 @@ function formatTrackDuration(track){
   return seconds?formatTime(seconds):'';
 }
 
+function normalizedTrackTimestamp(value){
+  if(value===null||value===undefined||value==='')return null;
+  const numeric=Number(value);
+  if(Number.isFinite(numeric)&&numeric>0)return numeric;
+  const parsed=Date.parse(value);
+  return Number.isFinite(parsed)&&parsed>0?parsed:null;
+}
+
+function trackEntryTimestamp(track){
+  if(!track)return null;
+  const candidates=track.source==='local'
+    ?[track.downloadedAt,track.importedAt,track.playlistAddedAt,track.favoritedAt]
+    :[track.playlistAddedAt,track.favoritedAt];
+  for(const value of candidates){
+    const timestamp=normalizedTrackTimestamp(value);
+    if(timestamp)return timestamp;
+  }
+  return null;
+}
+
+function cloneTrackForPlaylist(track,addedAt=Date.now()){
+  if(!track)return null;
+  return {
+    ...track,
+    playlistAddedAt:normalizedTrackTimestamp(addedAt)||Date.now()
+  };
+}
+
+function cloneTrackForFavorites(track,addedAt=Date.now()){
+  if(!track)return null;
+  return {
+    ...track,
+    favoritedAt:normalizedTrackTimestamp(addedAt)||Date.now()
+  };
+}
+
 function rememberTrackDuration(seconds){
   const track=state.currentTrack;
   const normalized=normalizeTrackDuration(seconds,false);
@@ -172,7 +208,8 @@ function serializeTrack(track){
     'jooxIndex','jooxSongId','jooxSongMid','title','artist','album','cover','pageUrl',
     'quality','qualityLabel','qqQualityText','jooxQualityText','pay','localFileKey','localFileName','localRelativePath','nativeUri','localWebPath','lrcFileKey','pinned',
     'musicFreePluginId','musicFreeSourceName','musicFreeItem','downloadSourceUid','downloadQuality',
-    'ringtoneUri','ringtoneStartMs','ringtoneEndMs','ringtoneCreatedAt'
+    'ringtoneUri','ringtoneStartMs','ringtoneEndMs','ringtoneCreatedAt',
+    'playlistAddedAt','downloadedAt','importedAt','favoritedAt'
   ];
   const out={};
   keys.forEach(k=>{

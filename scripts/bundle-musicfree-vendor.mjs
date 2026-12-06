@@ -1,12 +1,15 @@
-import { mkdir } from "node:fs/promises";
+import { copyFile, mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { build } from "esbuild";
 
 const root = resolve(import.meta.dirname, "..");
 const outputDirectory = resolve(root, "vendor");
 const outputFile = resolve(outputDirectory, "musicfree-modules.js");
+const cryptoSource = resolve(root, "node_modules/crypto-js/crypto-js.js");
+const cryptoOutput = resolve(outputDirectory, "crypto-js.js");
 
 await mkdir(outputDirectory, { recursive: true });
+await copyFile(cryptoSource, cryptoOutput);
 
 await build({
   stdin: {
@@ -56,3 +59,4 @@ await build({
 });
 
 console.log(`Bundled MusicFree shared modules at ${outputFile}`);
+console.log(`Copied CryptoJS runtime to ${cryptoOutput}`);
