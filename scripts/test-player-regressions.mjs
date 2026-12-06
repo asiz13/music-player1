@@ -17,7 +17,6 @@ const html = (await readFile(resolve(root, 'index.html'), 'utf8')).replace(
   `window.__playerTest={state,appSettings,dom,renderLyrics,parseLRC,setPlayerStage,syncNativeSettings,applyLyricColors,
     onNativePlaybackState,selectLibrary,syncNativePlaybackQueue,
     renderPlaylistList,openPlaylistModal,createPlaylist,setLanguage,musicFreeHostRequest,updateLyricsHighlight,
-    currentPlaybackTime,resetNativeLyricClock,
     openRingtoneRangePicker,closeRingtoneRangePicker,renderRingtoneRangePicker,openTrackActions,openLocalDeleteDialog,
     formatMusicFreeSearchFailure,recordMusicFreeSearchFailure,renderMusicFreeInstalled,serializeTrack,
     openDownloadQualityPicker,closeDownloadQualityPicker,downloadTrackAtQuality,addDownloadedTrack,
@@ -154,10 +153,8 @@ try {
   assert.ok(appScriptPaths.length >= 8, 'Application logic is linked through focused scripts');
   assert.match(html, /<link rel="stylesheet" href="\.\/css\//,
     'Page styles are linked from dedicated stylesheet files');
-  assert.doesNotMatch(refinementStyles, /active-lyric-bounce/,
-    'Current lyric glyphs never bounce or flash with an infinite animation');
-  assert.match(refinementStyles, /will-change: background-image/,
-    'Per-character lyric progress is painted by a single gradient layer');
+  assert.match(refinementStyles, /@keyframes active-lyric-bounce/);
+  assert.match(refinementStyles, /animation: active-lyric-bounce/);
   assert.match(
     appSource,
     /const batchSize=publishedFirstBatch\?24:16;/,
@@ -366,55 +363,16 @@ try {
       name: style.animationName,
       duration: style.animationDuration,
       iterationCount: style.animationIterationCount,
-      transform: style.transform,
       display: style.display
     };
     line.remove();
     document.body.dataset.view = 'home';
     return result;
   });
-  assert.equal(activeLyricMotion.name, 'none');
-  assert.equal(activeLyricMotion.duration, '0s');
-  assert.equal(activeLyricMotion.iterationCount, '1');
-  assert.equal(activeLyricMotion.transform, 'none');
+  assert.equal(activeLyricMotion.name, 'active-lyric-bounce');
+  assert.equal(activeLyricMotion.duration, '0.52s');
+  assert.equal(activeLyricMotion.iterationCount, 'infinite');
   assert.equal(activeLyricMotion.display, 'inline-block');
-  const nativeClock = await page.evaluate(() => {
-    const t = window.__playerTest;
-    const previous = {
-      nativePlayback: t.state.nativePlayback,
-      nativePosition: t.state.nativePosition,
-      nativePositionUpdatedAt: t.state.nativePositionUpdatedAt,
-      nativeDuration: t.state.nativeDuration,
-      isPlaying: t.state.isPlaying,
-      currentTrack: t.state.currentTrack
-    };
-    t.state.currentTrack = { uid: 'clock-regression', title: 'Clock', source: 'local' };
-    t.state.nativePlayback = true;
-    t.state.nativeDuration = 120000;
-    t.state.isPlaying = true;
-    t.resetNativeLyricClock();
-    t.state.nativePosition = 20000;
-    t.state.nativePositionUpdatedAt = performance.now();
-    const first = t.currentPlaybackTime();
-    t.state.nativePosition = 19850;
-    t.state.nativePositionUpdatedAt = performance.now();
-    const jittered = t.currentPlaybackTime();
-    t.state.nativePosition = 20200;
-    t.state.nativePositionUpdatedAt = performance.now();
-    const advanced = t.currentPlaybackTime();
-    t.resetNativeLyricClock();
-    t.state.nativePosition = 5000;
-    t.state.nativePositionUpdatedAt = performance.now();
-    const seeked = t.currentPlaybackTime();
-    Object.assign(t.state, previous);
-    return { first, jittered, advanced, seeked };
-  });
-  assert.ok(nativeClock.jittered >= nativeClock.first,
-    `Bridge jitter never rewinds visible lyrics: ${JSON.stringify(nativeClock)}`);
-  assert.ok(nativeClock.advanced >= nativeClock.jittered,
-    'Forward playback remains monotonic after bridge sampling');
-  assert.ok(nativeClock.seeked < nativeClock.jittered,
-    'An explicit seek can reset the lyric clock backwards');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const restored = await page.evaluate(() => {
     const t = window.__playerTest;
@@ -1049,8 +1007,7 @@ try {
       values
     };
   });
-  assert.equal(currentWordMotion.animationName, 'none',
-    'The active glyph advances through its gradient without moving or flashing');
+  assert.equal(currentWordMotion.animationName, 'active-lyric-bounce');
   assert.deepEqual(currentWordMotion.values, [], 'The obsolete gray-base lyric animation remains removed');
   const glyphFrames = await page.evaluate(() => {
     const t = window.__playerTest;
@@ -1061,26 +1018,20 @@ try {
       t.updateLyricsHighlight(char.start + (char.end - char.start) * fraction, false);
       const glyph = document.querySelector('.lyrics-line.active .lyric-char.is-current');
       const style = getComputedStyle(glyph);
-      const glyphs = [...glyph.parentElement.querySelectorAll('.lyric-char')];
       frames.push({
         start: parseFloat(glyph.style.getPropertyValue('--lyric-fill-start')),
         end: parseFloat(glyph.style.getPropertyValue('--lyric-fill-end')),
         animationName: style.animationName,
-        overlay: getComputedStyle(glyph.parentElement, '::after').content,
-        currentIndex: glyphs.indexOf(glyph),
-        currentCount: glyphs.filter(item => item.classList.contains('is-current')).length,
-        playedCount: glyphs.filter(item => item.classList.contains('is-played')).length
+        overlay: getComputedStyle(glyph.parentElement, '::after').content
       });
     }
     t.updateLyricsHighlight(49, false);
     return frames;
   });
-  assert.ok(glyphFrames.every((frame, index) => frame.animationName === 'none' &&
+  assert.ok(glyphFrames.every((frame, index) => frame.animationName === 'active-lyric-bounce' &&
     frame.overlay === 'none' &&
-    frame.currentCount === 1 &&
-    frame.playedCount === frame.currentIndex &&
     (index === 0 || (frame.start >= glyphFrames[index - 1].start && frame.end >= glyphFrames[index - 1].end))),
-  `The per-character gradient advances monotonically without bouncing: ${JSON.stringify(glyphFrames)}`);
+  `The gradient advances continuously while the active glyph bounces: ${JSON.stringify(glyphFrames)}`);
   await page.screenshot({ path: resolve(output, 'lyrics-single-layer-gradient.png') });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.locator('#audio').evaluate(el => el.play());

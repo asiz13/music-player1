@@ -97,8 +97,8 @@ Android 的 debug、release、本地打包和 GitHub Actions 共用
 发布新版本示例：
 
 ```powershell
-git tag v1.4.1
-git push origin v1.4.1
+git tag v1.4.2
+git push origin v1.4.2
 ```
 
 ## 目录

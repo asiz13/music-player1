@@ -308,8 +308,6 @@ let lyricCharacterLineIndex=-2;
 let lyricCharacterIndex=-2;
 let lyricRowsCache=[];
 let lyricGlyphRowsCache=[];
-let nativeLyricClockSeconds=-1;
-let nativeLyricClockTrackUid='';
 let isUserInteracting=false;
 let userInteractionUnlockTimer=null;
 const USER_INTERACTION_RELEASE_DELAY=300;
@@ -338,7 +336,9 @@ function refreshPlaybackAfterUserInteraction(){
   const duration=state.nativePlayback
     ?Math.max(0,state.nativeDuration/1000)
     :Math.max(0,dom.audio.duration||0);
-  const current=currentPlaybackTime();
+  const current=state.nativePlayback
+    ?Math.max(0,state.nativePosition/1000)
+    :Math.max(0,dom.audio.currentTime||0);
   const ratio=duration>0?Math.max(0,Math.min(1,current/duration)):0;
   if(dom.totalTime)dom.totalTime.textContent=formatTime(duration);
   if(dom.currentTime)dom.currentTime.textContent=formatTime(current);
@@ -359,28 +359,9 @@ function currentPlaybackTime(){
       ?Math.max(0,(performance.now()-state.nativePositionUpdatedAt)/1000)
       :0;
     const duration=Math.max(0,state.nativeDuration/1000);
-    const raw=duration>0?Math.min(duration,base+elapsed):base+elapsed;
-    const trackUid=String(state.currentTrack?.uid||'');
-    if(trackUid!==nativeLyricClockTrackUid){
-      nativeLyricClockTrackUid=trackUid;
-      nativeLyricClockSeconds=raw;
-    }else if(!state.isPlaying||state.nativeSeekTarget!==null){
-      nativeLyricClockSeconds=raw;
-    }else if(nativeLyricClockSeconds<0){
-      nativeLyricClockSeconds=raw;
-    }else{
-      // Bridge samples can arrive a few milliseconds behind the extrapolated
-      // frame clock. Keep lyric paint monotonic unless a seek explicitly reset it.
-      nativeLyricClockSeconds=Math.max(nativeLyricClockSeconds,raw);
-    }
-    return nativeLyricClockSeconds;
+    return duration>0?Math.min(duration,base+elapsed):base+elapsed;
   }
   return Math.max(0,dom.audio?.currentTime||0);
-}
-
-function resetNativeLyricClock(){
-  nativeLyricClockSeconds=-1;
-  nativeLyricClockTrackUid=String(state.currentTrack?.uid||'');
 }
 
 function runLyricSyncFrame(){

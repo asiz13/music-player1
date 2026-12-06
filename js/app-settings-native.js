@@ -609,7 +609,6 @@ function requestPlaybackSeek(positionMs){
     state.nativeSeekAcknowledged=false;
     state.nativePosition=targetMs;
     state.nativePositionUpdatedAt=state.nativeSeekIssuedAt;
-    resetNativeLyricClock();
     const result=nativeMusicSquare?.seekTo?.({positionMs:targetMs,seekId});
     if(result?.catch)result.catch(()=>{
       if(state.nativeSeekId===seekId){
@@ -654,7 +653,6 @@ function applyNativeTrackFromState(payload){
   state.currentLyricIndex=-1;
   state.selectedLyricIndex=-1;
   state.lyricLines=track.lrc?parseLRC(track.lrc):[];
-  resetNativeLyricClock();
   dom.trackTitle.textContent=track.title||payload.title||'';
   dom.trackArtist.textContent=track.artist||payload.artist||'';
   dom.trackSourcePill.style.display='inline-flex';
@@ -710,7 +708,6 @@ function onNativePlaybackState(payload){
     state.nativeSeekDeadline=0;
     state.nativeSeekIssuedAt=0;
     state.nativeSeekAcknowledged=false;
-    resetNativeLyricClock();
   }
   const pendingSeek=!seekFailed&&state.nativeSeekTarget!==null&&now<state.nativeSeekDeadline;
   if(pendingSeek&&payload.seekAcknowledged&&String(payload.seekId||'')===state.nativeSeekId){
@@ -725,15 +722,13 @@ function onNativePlaybackState(payload){
     state.nativeSeekDeadline=0;
     state.nativeSeekIssuedAt=0;
     state.nativeSeekAcknowledged=false;
-    if(seekSettled)resetNativeLyricClock();
   }
   state.isPlaying=Boolean(payload.playing);
-  const displayedPositionMs=Math.round(currentPlaybackTime()*1000);
   updatePlayerStageUI();
   dom.totalTime.textContent=formatTime(state.nativeDuration/1000);
   if(!isUserInteracting&&!dom.progressWrapper.classList.contains('is-seeking')){
-    dom.currentTime.textContent=formatTime(displayedPositionMs/1000);
-    const ratio=state.nativeDuration?Math.min(1,displayedPositionMs/state.nativeDuration):0;
+    dom.currentTime.textContent=formatTime(state.nativePosition/1000);
+    const ratio=state.nativeDuration?Math.min(1,state.nativePosition/state.nativeDuration):0;
     dom.progressBar.style.transform=`scaleX(${ratio})`;
     dom.progressHandle.style.left=`${dom.progressWrapper.clientWidth*ratio}px`;
     dom.progressWrapper.setAttribute('aria-valuenow',String(Math.round(ratio*100)));
@@ -741,7 +736,7 @@ function onNativePlaybackState(payload){
   document.body.dataset.playing=String(state.isPlaying);
   dom.playBtn.innerHTML=iconMarkup(state.isPlaying?'pause':'play');
   dom.playerStatus.textContent=state.isPlaying?t('playerStatusPlaying'):t('playerStatusPaused');
-  if(!isUserInteracting)updateLyricsHighlight(displayedPositionMs/1000,!pendingSeek);
+  if(!isUserInteracting)updateLyricsHighlight(currentPlaybackTime(),!pendingSeek);
   ensureLyricSyncTicker();
   if(seekFailed)showToast('当前音源不支持精确跳转，已恢复实际播放进度');
   if(payload.error){

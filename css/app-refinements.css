@@ -241,9 +241,14 @@ body[data-view="player"] .lyrics-line.active .lyric-char.is-current {
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  animation: none;
-  transform: none;
-  will-change: background-image;
+  animation: active-lyric-bounce .52s cubic-bezier(.36,.02,.24,1) infinite;
+  will-change: transform;
+}
+@keyframes active-lyric-bounce {
+  0%,
+  100% { transform: translate3d(0,0,0); }
+  38% { transform: translate3d(0,-1.8px,0); }
+  70% { transform: translate3d(0,.65px,0); }
 }
 
 /* Favorite and download live with the transport controls on every viewport. */
@@ -308,7 +313,8 @@ body[data-view="player"] .control-main #download-btn .icon {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  body[data-view="player"] .lyric-text::after {
+  body[data-view="player"] .lyric-text::after,
+  body[data-view="player"] .lyric-char.is-current {
     animation: none !important;
   }
 }
