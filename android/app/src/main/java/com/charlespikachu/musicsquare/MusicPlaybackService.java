@@ -129,9 +129,7 @@ public final class MusicPlaybackService extends MediaSessionService {
     private boolean overlayControlsVisible;
     private int overlayRenderedLineIndex = -1;
     private float overlayRenderedProgressBucket = -1f;
-    private long overlayFrameAnchorNanos = 0L;
-    private long overlayFrameAnchorPositionMs = 0L;
-    private long overlayLastFrameActualPositionMs = -1L;
+    private final OverlayLyricClock overlayFrameClock = new OverlayLyricClock();
     private List<OverlayLyricProgressSpan> overlayCurrentCharSpans = Collections.emptyList();
     private String overlayRenderedCurrentText = "";
     private String overlayRenderedNextText = "";
@@ -156,7 +154,7 @@ public final class MusicPlaybackService extends MediaSessionService {
         }
     };
 
-    private static final int STATE_TICK_MS = 250;
+    private static final int STATE_TICK_MS = 100;
     private static final int OVERLAY_CURRENT_MAX_LINES = 3;
     private static final int OVERLAY_NEXT_MAX_LINES = 2;
     private static final int OVERLAY_NEXT_COLOR = 0xB3FFFFFF;
@@ -442,6 +440,16 @@ public final class MusicPlaybackService extends MediaSessionService {
                 if (playbackState == Player.STATE_READY) consecutivePlaybackErrors = 0;
                 updateOverlay();
                 broadcastState();
+            }
+
+            @Override
+            public void onPositionDiscontinuity(
+                Player.PositionInfo oldPosition,
+                Player.PositionInfo newPosition,
+                int reason
+            ) {
+                resetOverlayFrameClock();
+                updateOverlayContent();
             }
 
             @Override
@@ -1447,31 +1455,15 @@ public final class MusicPlaybackService extends MediaSessionService {
     private long overlayFramePositionMs(long frameTimeNanos) {
         if (player == null) return 0L;
         long actualPositionMs = Math.max(0L, player.getCurrentPosition());
-        if (overlayFrameAnchorNanos <= 0L || overlayLastFrameActualPositionMs < 0L) {
-            overlayFrameAnchorNanos = frameTimeNanos;
-            overlayFrameAnchorPositionMs = actualPositionMs;
-        } else {
-            long elapsedMs = Math.max(0L, (frameTimeNanos - overlayFrameAnchorNanos) / 1_000_000L);
-            long predictedPositionMs = overlayFrameAnchorPositionMs + elapsedMs;
-            boolean seeked = Math.abs(actualPositionMs - overlayLastFrameActualPositionMs) > 500L;
-            boolean drifted = Math.abs(predictedPositionMs - actualPositionMs)
-                > OVERLAY_POSITION_RESYNC_MS;
-            if (seeked || drifted) {
-                overlayFrameAnchorNanos = frameTimeNanos;
-                overlayFrameAnchorPositionMs = actualPositionMs;
-            }
-        }
-        overlayLastFrameActualPositionMs = actualPositionMs;
-        long positionMs = overlayFrameAnchorPositionMs +
-            Math.max(0L, (frameTimeNanos - overlayFrameAnchorNanos) / 1_000_000L);
-        long durationMs = player.getDuration();
-        return durationMs > 0L ? Math.min(positionMs, durationMs) : positionMs;
+        return overlayFrameClock.positionAt(
+            frameTimeNanos,
+            actualPositionMs,
+            player.getDuration()
+        );
     }
 
     private void resetOverlayFrameClock() {
-        overlayFrameAnchorNanos = 0L;
-        overlayFrameAnchorPositionMs = 0L;
-        overlayLastFrameActualPositionMs = -1L;
+        overlayFrameClock.reset();
     }
 
     private void updateOverlayContent() {

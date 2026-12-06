@@ -320,6 +320,7 @@ function updateLyricCharacterProgress(playbackTime,lineIndex,force=false){
   const rows=lyricRowsCache;
   if(!rows.length)return;
   const activeRowChanged=lineIndex!==lyricCharacterLineIndex;
+  const previousCharacterIndex=lyricCharacterIndex;
   const activeGlyphs=lineIndex>=0?lyricGlyphRowsCache[lineIndex]||[]:[];
   const activeLine=lineIndex>=0?state.lyricLines[lineIndex]:null;
   const timedChars=activeLine?.chars||[];
@@ -352,6 +353,11 @@ function updateLyricCharacterProgress(playbackTime,lineIndex,force=false){
       glyph.style.removeProperty('--lyric-fill-end');
     });
   }
+  if(!activeRowChanged&&currentCharacterIndex!==previousCharacterIndex&&previousCharacterIndex>=0){
+    const previousGlyph=activeGlyphs[previousCharacterIndex];
+    previousGlyph?.style.removeProperty('--lyric-fill-start');
+    previousGlyph?.style.removeProperty('--lyric-fill-end');
+  }
   if(force||characterChanged)updateRowClasses(lineIndex);
 
   if(currentCharacterIndex>=0){
@@ -365,6 +371,10 @@ function updateLyricCharacterProgress(playbackTime,lineIndex,force=false){
       glyph.style.setProperty('--lyric-fill-start',`${((progress-feather)*100).toFixed(3)}%`);
       glyph.style.setProperty('--lyric-fill-end',`${((progress+feather)*100).toFixed(3)}%`);
     }
+  }else if(!activeRowChanged&&previousCharacterIndex>=0){
+    const previousGlyph=activeGlyphs[previousCharacterIndex];
+    previousGlyph?.style.removeProperty('--lyric-fill-start');
+    previousGlyph?.style.removeProperty('--lyric-fill-end');
   }
   lyricCharacterLineIndex=lineIndex;
   lyricCharacterIndex=currentCharacterIndex;

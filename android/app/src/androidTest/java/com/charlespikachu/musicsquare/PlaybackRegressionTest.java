@@ -49,6 +49,8 @@ public class PlaybackRegressionTest {
         assertEquals(Long.valueOf(65322), MusicSquarePlugin.readPositionMs(call("{\"positionMs\":65321.75}"), "positionMs"));
         assertEquals(Long.valueOf(1795670400000L), MusicSquarePlugin.readPositionMs(call("{\"endsAt\":1795670400000}"), "endsAt"));
         assertEquals(Long.valueOf(0), MusicSquarePlugin.readPositionMs(call("{\"positionMs\":0}"), "positionMs"));
+        assertEquals(Long.valueOf(15000), MusicSquarePlugin.readPositionMs(call("{\"startMs\":15000}"), "startMs"));
+        assertEquals(Long.valueOf(45001), MusicSquarePlugin.readPositionMs(call("{\"endMs\":45000.75}"), "endMs"));
         assertNull(MusicSquarePlugin.readPositionMs(call("{\"positionMs\":-1}"), "positionMs"));
         assertNull(MusicSquarePlugin.readPositionMs(call("{\"positionMs\":\"invalid\"}"), "positionMs"));
     }

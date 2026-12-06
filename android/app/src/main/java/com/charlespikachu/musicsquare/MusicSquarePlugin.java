@@ -50,6 +50,7 @@ import java.net.URL;
 import java.net.URLConnection;
 import java.util.concurrent.atomic.AtomicBoolean;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.MimeTypes;
 import androidx.media3.transformer.Composition;
 import androidx.media3.transformer.EditedMediaItem;
 import androidx.media3.transformer.ExportException;
@@ -842,8 +843,14 @@ public class MusicSquarePlugin extends Plugin {
     }
 
     private void copyAndSetRingtone(PluginCall call, Uri sourceUri) {
-        long startMs = Math.max(0L, call.getLong("startMs", 0L));
-        long requestedEndMs = Math.max(0L, call.getLong("endMs", 0L));
+        Long parsedStartMs = readPositionMs(call, "startMs");
+        Long parsedEndMs = readPositionMs(call, "endMs");
+        if (parsedStartMs == null || parsedEndMs == null) {
+            call.reject("铃声片段起止时间无效");
+            return;
+        }
+        long startMs = Math.max(0L, parsedStartMs);
+        long requestedEndMs = Math.max(0L, parsedEndMs);
         if (requestedEndMs > 0L && requestedEndMs <= startMs + 999L) {
             call.reject("铃声结束时间必须晚于开始时间，至少保留 1 秒");
             return;
@@ -877,12 +884,32 @@ public class MusicSquarePlugin extends Plugin {
                     if (!finished.compareAndSet(false, true)) return;
                     new Thread(() -> {
                         try {
+                            long actualDurationMs = readAudioDurationMs(clipFile);
+                            long expectedDurationMs = clipEndMs - startMs;
+                            if (
+                                actualDurationMs > 0L
+                                    && Math.abs(actualDurationMs - expectedDurationMs) > 2000L
+                            ) {
+                                throw new java.io.IOException(
+                                    "生成片段时长 "
+                                        + actualDurationMs
+                                        + "ms，与选择的 "
+                                        + expectedDurationMs
+                                        + "ms 不一致"
+                                );
+                            }
                             copyRingtoneToSystem(
                                 call,
                                 Uri.fromFile(clipFile),
                                 finalTitle + "-片段",
                                 "m4a",
                                 previousRingtoneUri
+                            );
+                        } catch (Exception error) {
+                            call.reject(
+                                "铃声片段校验失败："
+                                    + (error.getMessage() == null ? "请重试" : error.getMessage()),
+                                error
                             );
                         } finally {
                             if (clipFile.exists()) clipFile.delete();
@@ -919,6 +946,7 @@ public class MusicSquarePlugin extends Plugin {
                     .setRemoveVideo(true)
                     .build();
                 Transformer transformer = new Transformer.Builder(getContext())
+                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
                     .addListener(listener)
                     .build();
                 transformer.start(editedItem, clipFile.getAbsolutePath());
@@ -932,6 +960,22 @@ public class MusicSquarePlugin extends Plugin {
                 }
             }
         });
+    }
+
+    private long readAudioDurationMs(File file) {
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(file.getAbsolutePath());
+            String duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            return duration == null ? 0L : Long.parseLong(duration);
+        } catch (Exception ignored) {
+            return 0L;
+        } finally {
+            try {
+                retriever.release();
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     private void copyRingtoneToSystem(
@@ -1038,13 +1082,15 @@ public class MusicSquarePlugin extends Plugin {
 
     @PluginMethod
     public void updatePlayback(PluginCall call) {
+        Long parsedLyricStartMs = readPositionMs(call, "lyricStartMs");
+        Long parsedLyricEndMs = readPositionMs(call, "lyricEndMs");
         Intent intent = MusicPlaybackService.serviceIntent(getContext(), MusicPlaybackService.ACTION_UPDATE)
             .putExtra("title", call.getString("title", ""))
             .putExtra("artist", call.getString("artist", ""))
             .putExtra("lyric", call.getString("lyric", ""))
             .putExtra("nextLyric", call.getString("nextLyric", ""))
-            .putExtra("lyricStartMs", call.getLong("lyricStartMs", 0L))
-            .putExtra("lyricEndMs", call.getLong("lyricEndMs", 0L))
+            .putExtra("lyricStartMs", parsedLyricStartMs == null ? 0L : parsedLyricStartMs)
+            .putExtra("lyricEndMs", parsedLyricEndMs == null ? 0L : parsedLyricEndMs)
             .putExtra("lyricTimeline", call.getString("lyricTimeline", ""))
             .putExtra("playbackMode", call.getString("playbackMode", "list"))
             .putExtra("playing", call.getBoolean("playing", false));

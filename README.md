@@ -81,7 +81,13 @@ $env:ANDROID_HOME = "你的 Android SDK 路径"
 npm run android:apk
 ```
 
-APK 输出到 `android/app/build/outputs/apk/debug/app-debug.apk`。
+APK 输出到 `android/app/build/outputs/apk/release/app-release.apk`，
+并自动复制为 `release/SixDays-Android.apk`。
+
+Android 的 debug、release、本地打包和 GitHub Actions 共用
+`android/keystore/six-days.jks`，避免每次构建使用不同的临时 debug key。
+仓库为公开项目，这个自用构建密钥也随仓库公开，请不要把它用于需要保护私钥的分发场景。
+从旧版临时签名 APK 切换到统一签名时，需要先卸载旧版一次，之后再覆盖安装即可正常升级。
 
 ## GitHub Actions
 
@@ -91,8 +97,8 @@ APK 输出到 `android/app/build/outputs/apk/debug/app-debug.apk`。
 发布新版本示例：
 
 ```powershell
-git tag v1.4.0
-git push origin v1.4.0
+git tag v1.4.1
+git push origin v1.4.1
 ```
 
 ## 目录
