@@ -4,15 +4,19 @@
   "private": true,
   "description": "六日 - MusicFree 音源驱动的搜索、歌单与音乐播放器",
   "main": "electron/main.cjs",
-  "author": "asiz13",
+  "author": {
+    "name": "asiz13",
+    "email": "asiz13@users.noreply.github.com"
+  },
   "license": "Apache-2.0",
+  "desktopName": "six-days-music",
   "scripts": {
     "web:sync": "npm run musicfree:vendor && node scripts/sync-web.mjs",
     "web:serve": "node scripts/serve-web.mjs",
     "desktop:dev": "electron .",
-    "desktop:build:win": "electron-builder --win",
-    "desktop:build:mac": "electron-builder --mac --universal",
-    "desktop:build:linux": "electron-builder --linux",
+    "desktop:build:win": "electron-builder --win --publish never",
+    "desktop:build:mac": "electron-builder --mac --universal --publish never",
+    "desktop:build:linux": "electron-builder --linux --publish never",
     "test:desktop": "node scripts/test-electron.mjs",
     "pages:build": "node scripts/build-pages.mjs",
     "test:player": "node scripts/test-player-regressions.mjs",
@@ -99,6 +103,8 @@
     "linux": {
       "icon": "app-icon.png",
       "category": "AudioVideo",
+      "syncDesktopName": true,
+      "maintainer": "asiz13 <asiz13@users.noreply.github.com>",
       "target": [
         "AppImage",
         "deb",

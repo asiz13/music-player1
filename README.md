@@ -72,7 +72,7 @@ npm run desktop:build:win
 
 ### Android
 
-需要 JDK 21、Android SDK Platform 35 和 Android build tools。
+需要 JDK 21、Android SDK Platform 36 和 Android build tools。
 
 ```powershell
 npm install
