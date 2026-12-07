@@ -96,6 +96,13 @@ public class MusicSquarePlugin extends Plugin {
 
     @Override
     public void load() {
+        new Thread(() -> {
+            try {
+                RingtoneUriAccess.restore(getContext());
+            } catch (RuntimeException error) {
+                android.util.Log.w("RingtoneUriAccess", "Cannot restore ringtone grants yet", error);
+            }
+        }, "MusicSquareRingtoneAccess").start();
         IntentFilter filter = new IntentFilter(MusicPlaybackService.ACTION_STATE);
         filter.addAction(MusicPlaybackService.ACTION_FLOATING_COMMAND);
         if (Build.VERSION.SDK_INT >= 33) {
@@ -366,6 +373,7 @@ public class MusicSquarePlugin extends Plugin {
             }
             int deleted = getContext().getContentResolver().delete(uri, null, null);
             // A zero-row delete means the generated ringtone was already removed.
+            if (deleted >= 0) RingtoneUriAccess.forget(getContext(), uri);
             return deleted >= 0;
         } catch (SecurityException error) {
             throw new java.io.IOException("系统未授予删除铃声副本的权限", error);
@@ -1086,6 +1094,7 @@ public class MusicSquarePlugin extends Plugin {
             // MediaStore derives ringtone flags from Ringtones/; scanned metadata is read-only.
             verifyReadableRingtone(resolver, destinationUri);
             published = true;
+            RingtoneUriAccess.rememberAndGrant(getContext(), destinationUri);
             String applyMethod = applyDefaultRingtone(destinationUri);
             if (applyMethod != null) {
                 completeRingtoneApply(call, destinationUri, applyMethod);

@@ -9,6 +9,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ProviderInfo;
 import android.database.Cursor;
 import android.database.MatrixCursor;
@@ -204,6 +205,17 @@ public class RingtoneRegressionTest {
         ContentResolver resolver = ContentResolver.wrap(provider);
         Context isolated = new ContextWrapper(context) {
             @Override
+            public SharedPreferences getSharedPreferences(String name, int mode) {
+                return super.getSharedPreferences("ringtone-provider-regression", mode);
+            }
+
+            @Override
+            public void grantUriPermission(String target, Uri uri, int flags) {}
+
+            @Override
+            public void revokeUriPermission(Uri uri, int flags) {}
+
+            @Override
             public ContentResolver getContentResolver() {
                 return resolver;
             }
@@ -244,6 +256,7 @@ public class RingtoneRegressionTest {
             assertEquals("Ringtones", provider.inserted.getAsString(MediaStore.MediaColumns.RELATIVE_PATH));
             assertEquals(audio.length(), output.length());
         } finally {
+            RingtoneUriAccess.forget(isolated, Uri.parse("content://media/external_primary/audio/media/101"));
             audio.delete();
             output.delete();
         }
@@ -317,8 +330,14 @@ public class RingtoneRegressionTest {
             }
         } finally {
             RingtoneManager.setActualDefaultRingtoneUri(context, RingtoneManager.TYPE_RINGTONE, original);
-            if (first != null) context.getContentResolver().delete(first, null, null);
-            if (second != null) context.getContentResolver().delete(second, null, null);
+            if (first != null) {
+                context.getContentResolver().delete(first, null, null);
+                RingtoneUriAccess.forget(context, first);
+            }
+            if (second != null) {
+                context.getContentResolver().delete(second, null, null);
+                RingtoneUriAccess.forget(context, second);
+            }
             audio.delete();
         }
     }

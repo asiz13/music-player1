@@ -93,6 +93,8 @@ const serviceSource = await readFile(resolve(root,
 const pluginSource = await readFile(resolve(root,
   'android/app/src/main/java/com/charlespikachu/musicsquare/MusicSquarePlugin.java'), 'utf8');
 const manifestSource = await readFile(resolve(root, 'android/app/src/main/AndroidManifest.xml'), 'utf8');
+const ringtoneAccessSource = await readFile(resolve(root,
+  'android/app/src/main/java/com/charlespikachu/musicsquare/RingtoneUriAccess.java'), 'utf8');
 const refinementStyles = await readFile(resolve(root, 'css/app-refinements.css'), 'utf8');
 const cryptoRuntime = await readFile(resolve(root, 'vendor/crypto-js.js'), 'utf8');
 const vendorBundleScript = await readFile(resolve(root, 'scripts/bundle-musicfree-vendor.mjs'), 'utf8');
@@ -213,6 +215,18 @@ try {
     'Verification prepares the system default/cache route, without playing a preview');
   assert.match(pluginSource, /intent\.setClipData\(ClipData\.newRawUri/,
     'The system picker receives an actual read grant for the exported URI');
+  assert.match(pluginSource, /RingtoneUriAccess\.rememberAndGrant\(getContext\(\), destinationUri\)/,
+    'Published copies receive system telephony and contacts read grants before application');
+  assert.match(ringtoneAccessSource, /resolveContentProvider\(authority, 0\)/,
+    'OEM contacts and media providers are discovered by authority rather than vendor package guesses');
+  assert.match(ringtoneAccessSource, /FLAG_SYSTEM \| ApplicationInfo\.FLAG_UPDATED_SYSTEM_APP/,
+    'Only installed system components are eligible for automatic ringtone grants');
+  assert.match(ringtoneAccessSource, /grantUriPermission\(name, readable, Intent\.FLAG_GRANT_READ_URI_PERMISSION\)/,
+    'A grant covers one clip and read access only');
+  assert.match(manifestSource, /RingtoneAccessReceiver[\s\S]*BOOT_COMPLETED[\s\S]*MY_PACKAGE_REPLACED/,
+    'Clip permissions can be restored after reboot and app upgrades');
+  assert.doesNotMatch(manifestSource, /android\.permission\.(?:READ_CONTACTS|WRITE_CONTACTS|QUERY_ALL_PACKAGES)/,
+    'Ringtone compatibility does not require the address book or all installed packages');
   assert.doesNotMatch(pluginSource, /call\.getLong\("startMs"/,
     'Ringtone range must not silently fall back to the full song');
   assert.doesNotMatch(pluginSource, /call\.getLong\("lyricStartMs"/,
