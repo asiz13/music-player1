@@ -3,6 +3,8 @@ package com.charlespikachu.musicsquare;
 import android.Manifest;
 import android.app.Activity;
 import android.content.BroadcastReceiver;
+import android.content.ClipData;
+import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
@@ -10,6 +12,8 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Color;
+import android.media.MediaScannerConnection;
+import android.media.MediaPlayer;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
@@ -48,7 +52,10 @@ import java.security.MessageDigest;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLConnection;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.transformer.Composition;
@@ -261,9 +268,16 @@ public class MusicSquarePlugin extends Plugin {
                 } catch (Exception ignored) {
                 }
                 boolean ringtoneDeleted = true;
-                if (ringtoneSource != null && !ringtoneSource.isEmpty()) {
+                java.util.LinkedHashSet<String> ringtoneSources = new java.util.LinkedHashSet<>();
+                if (ringtoneSource != null && !ringtoneSource.isEmpty()) ringtoneSources.add(ringtoneSource);
+                JSArray copies = call.getArray("ringtoneCopyUris", new JSArray());
+                for (int index = 0; index < copies.length(); index++) {
+                    String copy = copies.optString(index, "");
+                    if (!copy.isEmpty()) ringtoneSources.add(copy);
+                }
+                for (String ringtoneUri : ringtoneSources) {
                     try {
-                        ringtoneDeleted = deleteRingtoneUri(Uri.parse(ringtoneSource));
+                        if (!deleteRingtoneUri(Uri.parse(ringtoneUri))) ringtoneDeleted = false;
                     } catch (Exception error) {
                         ringtoneDeleted = false;
                     }
@@ -323,12 +337,32 @@ public class MusicSquarePlugin extends Plugin {
         }
         try {
             Uri activeUri = RingtoneManager.getActualDefaultRingtoneUri(getContext(), RingtoneManager.TYPE_RINGTONE);
-            if (uri.equals(activeUri) && Settings.System.canWrite(getContext())) {
+            if (sameRingtoneUri(uri, resolveRingtoneUri(activeUri))) {
+                if (!Settings.System.canWrite(getContext())) {
+                    throw new java.io.IOException("此副本仍是当前铃声，请先更换系统铃声再删除");
+                }
+                Uri replacement = null;
+                try (Cursor cursor = getContext().getContentResolver().query(
+                    MediaStore.Audio.Media.INTERNAL_CONTENT_URI,
+                    new String[] { MediaStore.Audio.Media._ID },
+                    MediaStore.Audio.Media.IS_RINGTONE + " != 0",
+                    null,
+                    null
+                )) {
+                    if (cursor != null && cursor.moveToFirst()) {
+                        replacement = ContentUris.withAppendedId(
+                            MediaStore.Audio.Media.INTERNAL_CONTENT_URI, cursor.getLong(0)
+                        );
+                    }
+                }
                 RingtoneManager.setActualDefaultRingtoneUri(
                     getContext(),
                     RingtoneManager.TYPE_RINGTONE,
-                    Settings.System.DEFAULT_RINGTONE_URI
+                    replacement
                 );
+                if (isDefaultRingtone(uri)) {
+                    throw new java.io.IOException("系统未允许更换当前铃声，副本仍保留");
+                }
             }
             int deleted = getContext().getContentResolver().delete(uri, null, null);
             // A zero-row delete means the generated ringtone was already removed.
@@ -784,6 +818,10 @@ public class MusicSquarePlugin extends Plugin {
             call.reject("请先将歌曲下载到本地，再设置为来电铃声");
             return;
         }
+        if (!"content".equalsIgnoreCase(scheme) && !"file".equalsIgnoreCase(scheme)) {
+            call.reject("无效的本地歌曲地址，请重新导入歌曲");
+            return;
+        }
         if (!Settings.System.canWrite(getContext())) {
             Intent permissionIntent = new Intent(
                 Settings.ACTION_MANAGE_WRITE_SETTINGS,
@@ -859,12 +897,9 @@ public class MusicSquarePlugin extends Plugin {
         String safeTitle = title == null ? "六日来电铃声" : title.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
         if (safeTitle.isEmpty()) safeTitle = "六日来电铃声";
         final String finalTitle = safeTitle;
-        String previousRingtone = call.getString("replaceRingtoneUri", "");
-        final String previousRingtoneUri = previousRingtone == null ? "" : previousRingtone;
-
         if (requestedEndMs <= startMs) {
             new Thread(
-                () -> copyRingtoneToSystem(call, sourceUri, finalTitle, null, previousRingtoneUri),
+                () -> copyRingtoneToSystem(call, sourceUri, finalTitle, null),
                 "MusicSquareSetRingtone"
             ).start();
             return;
@@ -902,8 +937,7 @@ public class MusicSquarePlugin extends Plugin {
                                 call,
                                 Uri.fromFile(clipFile),
                                 finalTitle + "-片段",
-                                "m4a",
-                                previousRingtoneUri
+                                "m4a"
                             );
                         } catch (Exception error) {
                             call.reject(
@@ -982,11 +1016,11 @@ public class MusicSquarePlugin extends Plugin {
         PluginCall call,
         Uri sourceUri,
         String safeTitle,
-        String forcedExtension,
-        String previousRingtoneUri
+        String forcedExtension
     ) {
         Uri destinationUri = null;
         File legacyOutputFile = null;
+        boolean published = false;
         try {
             String mimeType = getContext().getContentResolver().getType(sourceUri);
             if (mimeType == null || !mimeType.startsWith("audio/")) {
@@ -1000,21 +1034,27 @@ public class MusicSquarePlugin extends Plugin {
                 ? MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
                 : forcedExtension;
             if (extension == null || extension.isEmpty()) extension = "mp3";
-            String fileName = safeTitle + "-" + System.currentTimeMillis() + "." + extension;
+            String fileName = safeTitle + "-" + java.util.UUID.randomUUID() + "." + extension;
 
             ContentValues values = new ContentValues();
             values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
             values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
-            values.put(MediaStore.Audio.Media.IS_RINGTONE, 1);
-            values.put(MediaStore.Audio.Media.IS_MUSIC, 0);
             android.content.ContentResolver resolver = getContext().getContentResolver();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_RINGTONES);
-                destinationUri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values);
+                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                Uri collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+                destinationUri = resolver.insert(collection, values);
                 if (destinationUri == null) throw new java.io.IOException("无法创建系统铃声文件");
                 try (InputStream input = resolver.openInputStream(sourceUri);
                     OutputStream output = resolver.openOutputStream(destinationUri, "w")) {
                     copyRingtoneBytes(input, output);
+                }
+                ContentValues ready = new ContentValues();
+                ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                resolver.update(destinationUri, ready, null, null);
+                if (!isMediaStoreItemPublished(resolver, destinationUri)) {
+                    throw new java.io.IOException("系统未能发布铃声文件");
                 }
             } else {
                 File ringtoneDirectory = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_RINGTONES);
@@ -1022,47 +1062,315 @@ public class MusicSquarePlugin extends Plugin {
                     throw new java.io.IOException("无法创建系统铃声目录");
                 }
                 legacyOutputFile = new File(ringtoneDirectory, fileName);
-                values.put(MediaStore.Audio.Media.DATA, legacyOutputFile.getAbsolutePath());
                 try (InputStream input = resolver.openInputStream(sourceUri);
                     OutputStream output = new FileOutputStream(legacyOutputFile)) {
                     copyRingtoneBytes(input, output);
                 }
-                destinationUri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values);
-                if (destinationUri == null) throw new java.io.IOException("无法登记系统铃声文件");
+                CountDownLatch scanned = new CountDownLatch(1);
+                AtomicReference<Uri> scannedUri = new AtomicReference<>();
+                MediaScannerConnection.scanFile(
+                    getContext(),
+                    new String[] { legacyOutputFile.getAbsolutePath() },
+                    new String[] { mimeType },
+                    (path, uri) -> {
+                        scannedUri.set(uri);
+                        scanned.countDown();
+                    }
+                );
+                if (!scanned.await(15, TimeUnit.SECONDS) || scannedUri.get() == null) {
+                    throw new java.io.IOException("系统未完成铃声文件扫描，请重试");
+                }
+                destinationUri = scannedUri.get();
             }
 
+            // MediaStore derives ringtone flags from Ringtones/; scanned metadata is read-only.
+            verifyReadableRingtone(resolver, destinationUri);
+            published = true;
+            String applyMethod = applyDefaultRingtone(destinationUri);
+            if (applyMethod != null) {
+                completeRingtoneApply(call, destinationUri, applyMethod);
+                return;
+            }
+            openRingtonePicker(call, destinationUri);
+        } catch (Exception error) {
+            if (published && destinationUri != null) {
+                call.resolve(ringtoneResult(call, destinationUri, false, "manual"));
+            } else {
+                if (destinationUri != null) {
+                    try {
+                        getContext().getContentResolver().delete(destinationUri, null, null);
+                    } catch (Exception ignored) {
+                    }
+                }
+                if (legacyOutputFile != null && legacyOutputFile.exists()) legacyOutputFile.delete();
+                call.reject("设置来电铃声失败：" + (error.getMessage() == null ? "请重试" : error.getMessage()), error);
+            }
+        }
+    }
+
+    private boolean isMediaStoreItemPublished(
+        android.content.ContentResolver resolver,
+        Uri uri
+    ) {
+        try (Cursor cursor = resolver.query(
+            uri,
+            new String[] { MediaStore.MediaColumns.IS_PENDING },
+            null,
+            null,
+            null
+        )) {
+            return cursor != null && cursor.moveToFirst()
+                && (cursor.isNull(0) || cursor.getInt(0) == 0);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void verifyReadableRingtone(
+        android.content.ContentResolver resolver,
+        Uri uri
+    ) throws java.io.IOException {
+        String mimeType = resolver.getType(uri);
+        if (mimeType != null && !mimeType.startsWith("audio/")) {
+            throw new java.io.IOException("系统登记的文件类型不是音频");
+        }
+        try (InputStream input = resolver.openInputStream(uri)) {
+            if (input == null || input.read() < 0) {
+                throw new java.io.IOException("系统铃声文件为空或无法读取");
+            }
+        }
+    }
+
+    private String applyDefaultRingtone(Uri uri) {
+        Uri previousUri = RingtoneManager.getActualDefaultRingtoneUri(
+            getContext(),
+            RingtoneManager.TYPE_RINGTONE
+        );
+        try {
             RingtoneManager.setActualDefaultRingtoneUri(
                 getContext(),
                 RingtoneManager.TYPE_RINGTONE,
-                destinationUri
+                uri
             );
-            boolean replacedExisting = false;
-            if (
-                previousRingtoneUri != null
-                    && !previousRingtoneUri.isEmpty()
-                    && !previousRingtoneUri.equals(destinationUri.toString())
-            ) {
-                try {
-                    replacedExisting = deleteRingtoneUri(Uri.parse(previousRingtoneUri));
-                } catch (Exception ignored) {
-                    replacedExisting = false;
-                }
-            }
-            call.resolve(
-                new JSObject()
-                    .put("uri", destinationUri.toString())
-                    .put("replacedExisting", replacedExisting)
-            );
-        } catch (Exception error) {
-            if (destinationUri != null) {
-                try {
-                    getContext().getContentResolver().delete(destinationUri, null, null);
-                } catch (Exception ignored) {
-                }
-            }
-            if (legacyOutputFile != null && legacyOutputFile.exists()) legacyOutputFile.delete();
-            call.reject("设置来电铃声失败：" + (error.getMessage() == null ? "请重试" : error.getMessage()), error);
+        } catch (Exception ignored) {
         }
+        if (isAppliedRingtone(uri)) return "ringtone-manager";
+
+        try {
+            boolean written = Settings.System.putString(
+                getContext().getContentResolver(),
+                Settings.System.RINGTONE,
+                uri.toString()
+            );
+            // Older Android versions fill the system ringtone cache in this API.
+            if (written) {
+                RingtoneManager.setActualDefaultRingtoneUri(getContext(), RingtoneManager.TYPE_RINGTONE, uri);
+            }
+        } catch (Exception ignored) {
+        }
+        if (isAppliedRingtone(uri)) return "settings";
+        if (isDefaultRingtone(uri)) {
+            try {
+                RingtoneManager.setActualDefaultRingtoneUri(
+                    getContext(), RingtoneManager.TYPE_RINGTONE, previousUri
+                );
+            } catch (Exception ignored) {
+            }
+        }
+        return null;
+    }
+
+    private boolean isDefaultRingtone(Uri expectedUri) {
+        try {
+            Uri actualUri = RingtoneManager.getActualDefaultRingtoneUri(
+                getContext(),
+                RingtoneManager.TYPE_RINGTONE
+            );
+            return sameRingtoneUri(expectedUri, resolveRingtoneUri(actualUri));
+        } catch (Exception ignored) {
+        }
+        try {
+            String configuredUri = Settings.System.getString(
+                getContext().getContentResolver(),
+                Settings.System.RINGTONE
+            );
+            return sameRingtoneUri(
+                expectedUri,
+                resolveRingtoneUri(configuredUri == null ? null : Uri.parse(configuredUri))
+            );
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private Uri resolveRingtoneUri(Uri uri) {
+        if (uri == null) return null;
+        try {
+            Uri resolved = getContext().getContentResolver().uncanonicalize(uri);
+            return resolved == null ? uri : resolved;
+        } catch (Exception ignored) {
+            return uri;
+        }
+    }
+
+    private boolean isAppliedRingtone(Uri uri) {
+        if (!isDefaultRingtone(uri)) return false;
+        MediaPlayer player = new MediaPlayer();
+        MediaMetadataRetriever metadata = new MediaMetadataRetriever();
+        try {
+            metadata.setDataSource(getContext(), uri);
+            String duration = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            long expectedDuration = duration == null ? 0L : Long.parseLong(duration);
+            // Prepare without playback through the same default/cache URI used for incoming calls.
+            player.setDataSource(getContext(), Settings.System.DEFAULT_RINGTONE_URI);
+            player.prepare();
+            return expectedDuration > 0L && player.getDuration() > 0
+                && Math.abs(player.getDuration() - expectedDuration) <= 1000L;
+        } catch (Exception ignored) {
+            return false;
+        } finally {
+            player.release();
+            try {
+                metadata.release();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    static boolean sameRingtoneUri(Uri first, Uri second) {
+        if (first == null || second == null) return false;
+        if (first.equals(second)) return true;
+        if (
+            !"content".equalsIgnoreCase(first.getScheme())
+                || !"content".equalsIgnoreCase(second.getScheme())
+                || !"media".equals(first.getAuthority())
+                || !first.getAuthority().equals(second.getAuthority())
+        ) {
+            return false;
+        }
+        try {
+            java.util.List<String> a = first.getPathSegments();
+            java.util.List<String> b = second.getPathSegments();
+            if (a.size() != 4 || b.size() != 4) return false;
+            if (!"audio".equals(a.get(1)) || !"media".equals(a.get(2))
+                || !"audio".equals(b.get(1)) || !"media".equals(b.get(2))) return false;
+            String firstVolume = a.get(0);
+            String secondVolume = b.get(0);
+            if ("external_primary".equals(firstVolume)) firstVolume = "external";
+            if ("external_primary".equals(secondVolume)) secondVolume = "external";
+            return firstVolume.equals(secondVolume)
+                && ContentUris.parseId(first) == ContentUris.parseId(second);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private JSObject ringtoneResult(
+        PluginCall call,
+        Uri uri,
+        boolean applied,
+        String fallback
+    ) {
+        return new JSObject()
+            .put("uri", uri == null ? "" : uri.toString())
+            .put("applied", applied)
+            .put("verified", applied)
+            .put("contentVerified", uri != null)
+            .put("fallback", fallback)
+            .put("retainedRingtoneUris", new JSArray(previousRingtoneUris(call)));
+    }
+
+    private java.util.LinkedHashSet<String> previousRingtoneUris(PluginCall call) {
+        java.util.LinkedHashSet<String> copies = new java.util.LinkedHashSet<>();
+        String previous = call.getString("replaceRingtoneUri", "");
+        if (previous != null && !previous.isEmpty()) copies.add(previous);
+        JSArray previousCopies = call.getArray("replaceRingtoneUris", new JSArray());
+        for (int index = 0; index < previousCopies.length(); index++) {
+            String copy = previousCopies.optString(index, "");
+            if (!copy.isEmpty()) copies.add(copy);
+        }
+        return copies;
+    }
+
+    private void completeRingtoneApply(
+        PluginCall call,
+        Uri uri,
+        String method
+    ) {
+        boolean applied = isAppliedRingtone(uri);
+        boolean replacedExisting = false;
+        java.util.LinkedHashSet<String> retained = previousRingtoneUris(call);
+        if (applied) {
+            for (String previous : new java.util.ArrayList<>(retained)) {
+                if (sameRingtoneUri(uri, resolveRingtoneUri(Uri.parse(previous)))) {
+                    retained.remove(previous);
+                    continue;
+                }
+                try {
+                    if (deleteRingtoneUri(Uri.parse(previous))) {
+                        retained.remove(previous);
+                        replacedExisting = true;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        JSObject response = ringtoneResult(call, uri, applied, method);
+        response.put("retainedRingtoneUris", new JSArray(retained));
+        response.put("replacedExisting", replacedExisting);
+        call.resolve(response);
+    }
+
+    private void openRingtonePicker(
+        PluginCall call,
+        Uri destinationUri
+    ) {
+        call.getData().put("pendingRingtoneUri", destinationUri.toString());
+        if (getActivity() == null) {
+            call.resolve(ringtoneResult(call, destinationUri, false, "manual"));
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            Intent intent = new Intent(RingtoneManager.ACTION_RINGTONE_PICKER);
+            intent.putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_RINGTONE);
+            intent.putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "选择来电铃声");
+            intent.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, destinationUri);
+            intent.putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, false);
+            intent.putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false);
+            intent.setClipData(ClipData.newRawUri("ringtone", destinationUri));
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try {
+                startActivityForResult(call, intent, "ringtonePickerResult");
+            } catch (Exception error) {
+                call.resolve(ringtoneResult(call, destinationUri, false, "manual"));
+            }
+        });
+    }
+
+    @ActivityCallback
+    private void ringtonePickerResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        String rawUri = call.getData().optString("pendingRingtoneUri", "");
+        Uri destinationUri = rawUri.isEmpty() ? null : Uri.parse(rawUri);
+        new Thread(() -> {
+            boolean cancelled = result == null || result.getResultCode() != Activity.RESULT_OK;
+            Uri selectedUri = cancelled || result.getData() == null
+                ? null
+                : result.getData().getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
+            if (!cancelled && sameRingtoneUri(destinationUri, resolveRingtoneUri(selectedUri))) {
+                applyDefaultRingtone(destinationUri);
+                completeRingtoneApply(call, destinationUri, "picker");
+                return;
+            }
+            // Some OEM pickers apply the choice themselves and do not return a picked URI.
+            if (!cancelled && destinationUri != null && isAppliedRingtone(destinationUri)) {
+                completeRingtoneApply(call, destinationUri, "picker");
+                return;
+            }
+            JSObject response = ringtoneResult(call, destinationUri, false, "picker");
+            response.put("pickerCancelled", cancelled);
+            call.resolve(response);
+        }, "MusicSquareRingtonePicker").start();
     }
 
     private void copyRingtoneBytes(InputStream input, OutputStream output) throws java.io.IOException {

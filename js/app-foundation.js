@@ -208,7 +208,8 @@ function serializeTrack(track){
     'jooxIndex','jooxSongId','jooxSongMid','title','artist','album','cover','pageUrl',
     'quality','qualityLabel','qqQualityText','jooxQualityText','pay','localFileKey','localFileName','localRelativePath','nativeUri','localWebPath','lrcFileKey','pinned',
     'musicFreePluginId','musicFreeSourceName','musicFreeItem','downloadSourceUid','downloadQuality',
-    'ringtoneUri','ringtoneStartMs','ringtoneEndMs','ringtoneCreatedAt',
+    'ringtoneUri','ringtoneCopyUris',
+    'ringtoneStartMs','ringtoneEndMs','ringtoneCreatedAt',
     'playlistAddedAt','downloadedAt','importedAt','favoritedAt'
   ];
   const out={};

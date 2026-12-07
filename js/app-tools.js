@@ -615,7 +615,7 @@ function finishRingtoneResize(event){
   $('ringtone-range-backdrop').classList.remove('is-resizing');
 }
 
-function saveRingtoneAttachment(track,ringtoneUri,startMs,endMs){
+function saveRingtoneAttachment(track,ringtoneUri,startMs,endMs,retainedRingtoneUris=[]){
   if(!track?.uid||!ringtoneUri)return;
   const copies=[
     track,
@@ -627,6 +627,7 @@ function saveRingtoneAttachment(track,ringtoneUri,startMs,endMs){
   ].filter(item=>item?.uid===track.uid);
   new Set(copies).forEach(item=>{
     item.ringtoneUri=ringtoneUri;
+    item.ringtoneCopyUris=[...new Set([ringtoneUri,...retainedRingtoneUris].filter(Boolean))];
     item.ringtoneStartMs=startMs;
     item.ringtoneEndMs=endMs;
     item.ringtoneCreatedAt=Date.now();
@@ -649,16 +650,31 @@ async function confirmRingtoneRange(){
   renderRingtoneRangePicker();
   try{
     const previousRingtoneUri=picker.track.ringtoneUri||'';
+    const previousCopies=[...new Set([
+      previousRingtoneUri,
+      ...(picker.track.ringtoneCopyUris||[])
+    ].filter(Boolean))];
     const result=await native.setAsRingtone({
       uri:picker.track.nativeUri,
       title:picker.track.title||'六日来电铃声',
       startMs:picker.startMs,
       endMs:picker.endMs,
-      replaceRingtoneUri:previousRingtoneUri
+      replaceRingtoneUri:previousRingtoneUri,
+      replaceRingtoneUris:previousCopies
     });
-    if(result?.uri)saveRingtoneAttachment(picker.track,result.uri,picker.startMs,picker.endMs);
+    if(!result?.uri)throw new Error('系统未返回铃声副本地址，请重试');
+    const applied=result.applied===true&&result.verified===true;
+    if(result?.uri)saveRingtoneAttachment(
+      picker.track,
+      result.uri,
+      picker.startMs,
+      picker.endMs,
+      Array.isArray(result.retainedRingtoneUris)?result.retainedRingtoneUris:previousCopies
+    );
     if(ringtonePickerState===picker)closeRingtoneRangePicker();
-    showToast(`已设为来电铃声：${ringtoneTime(picker.startMs)} - ${ringtoneTime(picker.endMs)}，原歌曲未修改`);
+    showToast(applied
+      ?`已设为来电铃声：${ringtoneTime(picker.startMs)} - ${ringtoneTime(picker.endMs)}，原歌曲未修改`
+      :'铃声副本已保存，但系统未确认应用；可到系统设置中选择该铃声');
   }catch(error){
     if(ringtonePickerState===picker){
       picker.busy=false;
@@ -780,6 +796,7 @@ function clearRingtoneAttachment(track){
   ].filter(item=>item?.uid===track.uid);
   new Set(copies).forEach(item=>{
     delete item.ringtoneUri;
+    delete item.ringtoneCopyUris;
     delete item.ringtoneStartMs;
     delete item.ringtoneEndMs;
     delete item.ringtoneCreatedAt;
@@ -801,8 +818,12 @@ async function removeLocalTrackRingtoneOnly(){
   const hint=button.querySelector('small');
   if(hint)hint.textContent='正在删除此歌铃声副本…';
   try{
-    const result=await native.deleteRingtoneCopy({uri:track.ringtoneUri});
-    if(!result?.deleted)throw new Error('系统未删除铃声副本');
+    const ringtoneUris=[track.ringtoneUri,...(track.ringtoneCopyUris||[])]
+      .filter((uri,index,all)=>uri&&all.indexOf(uri)===index);
+    for(const uri of ringtoneUris){
+      const result=await native.deleteRingtoneCopy({uri});
+      if(!result?.deleted)throw new Error('系统未删除铃声副本');
+    }
     clearRingtoneAttachment(track);
     closeLocalDeleteDialog();
     showToast('已单独删除此歌铃声副本，原歌曲仍在');
@@ -825,10 +846,12 @@ async function removeLocalTrackWithFile(){
   button.disabled=true;
   $('local-delete-file-hint').textContent='正在删除手机文件…';
   try{
-    const result=await native.deleteLocalAudio({
+    const deletePayload={
       uri:pending.track.nativeUri,
       ringtoneUri:pending.track.ringtoneUri||''
-    });
+    };
+    if(pending.track.ringtoneCopyUris?.length)deletePayload.ringtoneCopyUris=pending.track.ringtoneCopyUris;
+    const result=await native.deleteLocalAudio(deletePayload);
     if(!result?.deleted)throw new Error('系统未删除该文件');
     const removedCurrent=pending.track.uid===state.currentTrack?.uid;
     removeTrackEverywhere(pending.track);

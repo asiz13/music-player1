@@ -1,6 +1,6 @@
 {
   "name": "six-days-music",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "private": true,
   "description": "六日 - MusicFree 音源驱动的搜索、歌单与音乐播放器",
   "main": "electron/main.cjs",

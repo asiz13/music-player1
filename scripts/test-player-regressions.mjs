@@ -191,6 +191,28 @@ try {
     'Native lyric timing accepts JavaScript numeric milliseconds');
   assert.match(pluginSource, /readPositionMs\(call, "lyricEndMs"\)/,
     'Native lyric end timing accepts JavaScript numeric milliseconds');
+  assert.match(pluginSource, /MediaStore\.MediaColumns\.IS_PENDING/,
+    'Generated ringtones stay hidden from the picker until the content URI is fully written');
+  assert.match(pluginSource, /getContentUri\(MediaStore\.VOLUME_EXTERNAL_PRIMARY\)/,
+    'Ringtones are published on the concrete primary volume, retaining its returned content URI');
+  assert.doesNotMatch(pluginSource, /\.put\(MediaStore\.Audio\.Media\.(?:TITLE|IS_RINGTONE|IS_MUSIC),/,
+    'Ringtone export never writes read-only scanned audio metadata');
+  assert.doesNotMatch(pluginSource, /updated <= 0 \|\| !isMediaStoreItemPublished|系统未能登记来电铃声/,
+    'A readable, published clip is not rejected because an OEM reports a zero-row metadata update');
+  assert.match(pluginSource, /verifyReadableRingtone\(resolver, destinationUri\)/,
+    'The generated content URI is opened and validated before applying it');
+  assert.match(pluginSource, /RingtoneManager\.getActualDefaultRingtoneUri/,
+    'The system default is read back to verify the ringtone was applied');
+  assert.match(pluginSource, /Settings\.System\.putString/,
+    'OEMs that ignore RingtoneManager receive a Settings.System fallback');
+  assert.match(pluginSource, /ACTION_RINGTONE_PICKER/,
+    'The generated URI is offered in the native ringtone picker as the final fallback');
+  assert.match(pluginSource, /if \(applied\)[\s\S]{0,650}deleteRingtoneUri/,
+    'An existing generated ringtone is removed only after the replacement is verified');
+  assert.match(pluginSource, /player\.setDataSource\(getContext\(\), Settings\.System\.DEFAULT_RINGTONE_URI\)/,
+    'Verification prepares the system default/cache route, without playing a preview');
+  assert.match(pluginSource, /intent\.setClipData\(ClipData\.newRawUri/,
+    'The system picker receives an actual read grant for the exported URI');
   assert.doesNotMatch(pluginSource, /call\.getLong\("startMs"/,
     'Ringtone range must not silently fall back to the full song');
   assert.doesNotMatch(pluginSource, /call\.getLong\("lyricStartMs"/,
@@ -1500,6 +1522,8 @@ try {
     window.__nativeSettingsCalls = [];
     window.__nativeQueueCalls = [];
     window.__ringtoneCalls = [];
+    window.__ringtoneApplied = true;
+    window.__ringtoneVerified = true;
     window.__deleteLocalCalls = [];
     window.__deleteRingtoneCalls = [];
     window.__nativeTransportCalls = { pause: 0, resume: 0, seek: 0 };
@@ -1512,7 +1536,14 @@ try {
       getAudioInfo: async () => ({ durationMs: 120000, mimeType: 'audio/mpeg', name: 'local.mp3' }),
       setAsRingtone: async payload => {
         window.__ringtoneCalls.push(payload);
-        return { uri: 'content://media/generated-ringtone.m4a', replacedExisting: false };
+        return {
+          uri: `content://media/generated-ringtone-${window.__ringtoneCalls.length}.m4a`,
+          applied: window.__ringtoneApplied,
+          verified: window.__ringtoneVerified,
+          retainedRingtoneUris: window.__ringtoneApplied && window.__ringtoneVerified
+            ? [] : payload.replaceRingtoneUris,
+          replacedExisting: false
+        };
       },
       deleteLocalAudio: async payload => {
         window.__deleteLocalCalls.push(payload);
@@ -1794,13 +1825,82 @@ try {
   assert.deepEqual([ringtoneCall.startMs, ringtoneCall.endMs], [15000, 45000]);
   assert.equal(ringtoneCall.replaceRingtoneUri, '',
     'The first generated ringtone needs no previous local clip replacement');
+  assert.deepEqual(ringtoneCall.replaceRingtoneUris, []);
   assert.equal(await nativePage.locator('#ringtone-range-backdrop').getAttribute('aria-hidden'), 'true');
+  assert.match(await nativePage.locator('#toast').textContent(), /已设为来电铃声/);
+  await nativePage.evaluate(async () => {
+    const t = window.__playerTest;
+    const track = {
+      uid: 'ringtone-fallback',
+      source: 'local',
+      title: '保留旧铃声测试',
+      nativeUri: 'content://media/ringtone-fallback.mp3',
+      ringtoneUri: 'content://media/previous-ringtone.m4a',
+      ringtoneCopyUris: [
+        'content://media/previous-ringtone.m4a',
+        'content://media/older-ringtone.m4a',
+        'content://media/oldest-ringtone.m4a'
+      ]
+    };
+    window.__ringtoneFallbackTrack = track;
+    window.__ringtoneApplied = false;
+    window.__ringtoneVerified = false;
+    await t.openRingtoneRangePicker(track);
+    const picker = t.getRingtonePickerState();
+    picker.startMs = 10000;
+    picker.endMs = 40000;
+    t.renderRingtoneRangePicker();
+  });
+  await nativePage.locator('#ringtone-range-confirm').click();
+  await nativePage.waitForFunction(() => window.__ringtoneCalls.length === 2);
+  const fallbackRingtone = await nativePage.evaluate(() => ({
+    call: window.__ringtoneCalls.at(-1),
+    track: window.__playerTest.serializeTrack(window.__ringtoneFallbackTrack),
+    toast: document.getElementById('toast').textContent
+  }));
+  assert.equal(fallbackRingtone.call.replaceRingtoneUri, 'content://media/previous-ringtone.m4a');
+  assert.deepEqual(fallbackRingtone.call.replaceRingtoneUris, [
+    'content://media/previous-ringtone.m4a',
+    'content://media/older-ringtone.m4a',
+    'content://media/oldest-ringtone.m4a'
+  ]);
+  assert.equal(fallbackRingtone.track.ringtoneUri, 'content://media/generated-ringtone-2.m4a');
+  assert.deepEqual(fallbackRingtone.track.ringtoneCopyUris, [
+    'content://media/generated-ringtone-2.m4a',
+    ...fallbackRingtone.call.replaceRingtoneUris
+  ], 'All unapplied ringtone copies remain associated across repeated attempts');
+  assert.match(fallbackRingtone.toast, /系统未确认应用/);
+  await nativePage.evaluate(async () => {
+    window.__ringtoneApplied = true;
+    window.__ringtoneVerified = false;
+    await window.__playerTest.openRingtoneRangePicker(window.__ringtoneFallbackTrack);
+  });
+  await nativePage.locator('#ringtone-range-confirm').click();
+  await nativePage.waitForFunction(() => window.__ringtoneCalls.length === 3);
+  assert.match(await nativePage.locator('#toast').textContent(), /系统未确认应用/,
+    'A written setting without a verified playable default never displays success');
+  const repeatedCopies = await nativePage.evaluate(() => window.__ringtoneFallbackTrack.ringtoneCopyUris);
+  assert.equal(repeatedCopies.length, 5, 'Repeated unsuccessful applications do not lose older copies');
+  await nativePage.evaluate(() => window.__playerTest.openLocalDeleteDialog(
+    window.__ringtoneFallbackTrack, 'playlists'
+  ));
+  await nativePage.locator('#local-delete-ringtone').click();
+  await nativePage.waitForFunction(() => window.__deleteRingtoneCalls.length === 5);
+  assert.deepEqual(await nativePage.evaluate(() => window.__deleteRingtoneCalls.map(call => call.uri)),
+    repeatedCopies, 'Deleting a ringtone cleans every retained copy exactly once');
+  assert.equal(await nativePage.evaluate(() => window.__ringtoneFallbackTrack.ringtoneCopyUris), undefined);
+  await nativePage.evaluate(() => {
+    window.__deleteRingtoneCalls = [];
+    window.__ringtoneApplied = true;
+    window.__ringtoneVerified = true;
+  });
   const persistedRingtone = await nativePage.evaluate(() => window.__playerTest.serializeTrack({
     uid: 'ringtone-persistence',
     source: 'local',
     title: '铃声关联测试',
     nativeUri: 'content://media/ringtone-persistence.mp3',
     ringtoneUri: 'content://media/ringtone-persistence.m4a',
+    ringtoneCopyUris: ['content://media/ringtone-persistence.m4a', 'content://media/old-copy.m4a'],
     ringtoneStartMs: 15000,
     ringtoneEndMs: 45000
   }));
@@ -1809,6 +1909,9 @@ try {
     ['content://media/ringtone-persistence.m4a', 15000, 45000],
     'Generated ringtone metadata stays attached to the local song across saves'
   );
+  assert.deepEqual(persistedRingtone.ringtoneCopyUris, [
+    'content://media/ringtone-persistence.m4a', 'content://media/old-copy.m4a'
+  ], 'Retained ringtone copies survive serialization');
 
   const localDeleteUi = await nativePage.evaluate(() => {
     const t = window.__playerTest;
