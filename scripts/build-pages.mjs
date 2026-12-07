@@ -14,7 +14,6 @@ const appEntries = [
   'musicfree-plugin-catalog.js',
   'musicfree-worker.js',
   'app-icon.png',
-  'pikachu.gif',
   'drop1.png',
   'drop2.png',
   'drop3.png',

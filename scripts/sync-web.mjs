@@ -1,11 +1,11 @@
-import { cp, copyFile, mkdir } from "node:fs/promises";
+import { cp, copyFile, mkdir, rm } from "node:fs/promises";
 
 await mkdir("www", { recursive: true });
 await mkdir("www/vendor", { recursive: true });
 await copyFile("index.html", "www/index.html");
 await cp("js", "www/js", { recursive: true });
 await cp("css", "www/css", { recursive: true });
-await copyFile("pikachu.gif", "www/pikachu.gif");
+await rm("www/pikachu.gif", { force: true });
 await copyFile("app-icon.png", "www/app-icon.png");
 for (let index = 1; index <= 6; index += 1) {
   await copyFile(`drop${index}.png`, `www/drop${index}.png`);

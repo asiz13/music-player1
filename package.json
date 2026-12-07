@@ -19,6 +19,7 @@
     "desktop:build:linux": "electron-builder --linux --publish never",
     "test:desktop": "node scripts/test-electron.mjs",
     "pages:build": "node scripts/build-pages.mjs",
+    "test:web-branding": "node scripts/test-web-branding.mjs",
     "test:player": "node scripts/test-player-regressions.mjs",
     "test:musicfree": "node scripts/test-musicfree-runtime.mjs",
     "test:musicfree-ui": "node scripts/test-musicfree-ui.mjs",

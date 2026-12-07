@@ -157,8 +157,8 @@ function setLanguage(lang){
     ? '输入歌名 / 歌手，回车搜索…'
     : 'Type song / artist, press Enter…';
   dom.playlistNameInput.placeholder = lang==='zh'
-    ? '例如：通勤歌单 / 宝可梦歌单'
-    : 'e.g. Commute mix / Pokemon list';
+    ? '例如：通勤歌单 / 夜间歌单'
+    : 'e.g. Commute mix / Night mix';
   updatePlaylistModalCopy();
   if(dom.playlistHeaderSelect) renderPlaylistOptions();
   renderPlaylistTree();
@@ -295,7 +295,7 @@ function exportPlaylistData(){
   const a=document.createElement('a');
   const date=new Date().toISOString().slice(0,10);
   a.href=url;
-  a.download='pikachu-music-playlists-'+date+'.json';
+  a.download='six-days-music-playlists-'+date+'.json';
   document.body.appendChild(a);
   a.click();
   a.remove();
