@@ -546,6 +546,16 @@ function selectLibrary(type,playlistId,options={}){
   state.libraryPage=Math.max(1,Number(options.page)||1);
   state.selectionMode=false;
   state.selectedTracks.clear();
+  const previousPlaylistId=state.selectedPlaylistId;
+  const playlistChanged=type==='playlist'&&playlistId&&playlistId!==previousPlaylistId;
+  if(type!=='playlist'||playlistChanged){
+    state.playlistSongQuery='';
+    if(dom.playlistSongSearchInput){
+      dom.playlistSongSearchInput.value='';
+      dom.playlistSongSearchInput.hidden=true;
+    }
+    dom.playlistSongSearchBtn?.setAttribute('aria-expanded','false');
+  }
   document.querySelectorAll('.playlist-tab').forEach(tab=>tab.classList.toggle('active',tab.dataset.tab===tabName));
   const layout=document.querySelector('.layout');
   layout.classList.remove('profile-home');

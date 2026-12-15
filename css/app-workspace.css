@@ -353,6 +353,32 @@ body[data-compact-home="true"] .compact-search-host .search-row .btn:active {
   transform: none;
 }
 
+body[data-compact-home="true"] .compact-search-host .search-row .input {
+  color: #000 !important;
+  -webkit-text-fill-color: #000;
+  caret-color: #000;
+}
+
+body[data-compact-home="true"] .compact-search-host .search-row .input::placeholder {
+  color: #6f6870;
+  opacity: 1;
+}
+
+/* Compact search icon matches the dock's search button instead of using yellow/glow. */
+body[data-compact-home="true"] .compact-search-host .search-prefix {
+  color: var(--accent-color) !important;
+  text-shadow: none !important;
+}
+
+body[data-compact-home="true"] .compact-search-host .search-prefix .icon {
+  color: inherit;
+  text-shadow: none;
+}
+
+#playlist-song-search-btn[hidden] {
+  display: none !important;
+}
+
 #app-dock {
   gap: 7px;
   padding: 8px 12px max(8px, env(safe-area-inset-bottom));

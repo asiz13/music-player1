@@ -970,15 +970,35 @@ try {
     ];
     t.selectLibrary('favorites');
   });
+  assert.equal(await page.locator('#playlist-song-search-btn').isVisible(), false,
+    'Favorites no longer expose the in-playlist search control');
+  assert.equal(await page.locator('#playlist-song-search-input').isVisible(), false);
+  assert.equal(await page.locator('.playlist-list .track-item').count(), 2);
+  await page.evaluate(() => window.__playerTest.selectLibrary('results'));
+  assert.equal(await page.locator('#playlist-song-search-btn').isVisible(), false,
+    'Search results do not expose the in-playlist search control');
+  await page.evaluate(() => {
+    const t = window.__playerTest;
+    t.state.playlists = [{
+      id: 'search-playlist',
+      name: '歌单搜索测试',
+      tracks: [
+        { uid: 'playlist-search-a', title: '晴天', artist: '测试歌手', source: 'local' },
+        { uid: 'playlist-search-b', title: '夜曲', artist: '测试歌手', source: 'local' }
+      ]
+    }];
+    t.state.selectedPlaylistId = 'search-playlist';
+    t.selectLibrary('playlist', 'search-playlist');
+  });
   assert.equal(await page.locator('#playlist-song-search-btn').isVisible(), true,
-    'Favorite songs expose the in-playlist search control');
+    'A concrete self-created playlist exposes the in-playlist search control');
   await page.locator('#playlist-song-search-btn').click();
   await page.locator('#playlist-song-search-input').fill('夜曲');
-  assert.equal(await page.locator('#playlist-song-search-input').getAttribute('placeholder'), '搜索喜欢的歌曲');
+  assert.equal(await page.locator('#playlist-song-search-input').getAttribute('placeholder'), '搜索歌名');
   assert.equal(await page.locator('.playlist-list .track-item').count(), 1);
   assert.match(await page.locator('.playlist-list .track-item').textContent(), /夜曲/);
   await page.locator('#playlist-song-search-input').fill('');
-  console.log('PASS favorite songs can be searched and filtered in place');
+  console.log('PASS playlist-only search control: visible for a concrete playlist, hidden for favorites and results');
 
   await page.evaluate(() => {
     if (!document.querySelector('.layout').classList.contains('show-library')) {

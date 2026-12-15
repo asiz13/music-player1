@@ -204,18 +204,22 @@ function updateBulkSelectionUI(activeTab,list){
   $('selection-count').textContent=`已选 ${state.selectedTracks.size}`;
   const playlistToolsVisible=(activeTab==='playlists'&&state.playlists.length>0)||
     (activeTab==='favorites'&&state.favorites.length>0);
+  // In-playlist song search belongs to a concrete self-created playlist only:
+  // never show it for search results, favorites, or when no playlist exists.
+  const playlistSearchVisible=activeTab==='playlists'&&state.playlists.length>0;
   if(dom.playlistSortControl)dom.playlistSortControl.hidden=!playlistToolsVisible;
-  if(dom.playlistSongSearchBtn)dom.playlistSongSearchBtn.hidden=!playlistToolsVisible;
+  if(dom.playlistSongSearchBtn)dom.playlistSongSearchBtn.hidden=!playlistSearchVisible;
   if(dom.playlistSongSearchInput){
-    dom.playlistSongSearchInput.placeholder=activeTab==='favorites'
-      ?'搜索喜欢的歌曲'
-      :'搜索歌名';
-    dom.playlistSongSearchInput.setAttribute('aria-label',activeTab==='favorites'
-      ?'搜索喜欢的歌曲'
-      :'搜索歌单内歌曲名');
+    dom.playlistSongSearchInput.placeholder='搜索歌名';
+    dom.playlistSongSearchInput.setAttribute('aria-label','搜索歌单内歌曲名');
   }
   if(dom.playlistSortSelect)dom.playlistSortSelect.value=state.playlistSort;
-  if(!playlistToolsVisible&&dom.playlistSongSearchInput){
+  if(!playlistSearchVisible&&dom.playlistSongSearchInput){
+    // Leaving a concrete playlist (or having no playlist at all) closes the
+    // in-playlist search and discards its filter so the next view is not
+    // silently filtered by a hidden query.
+    state.playlistSongQuery='';
+    dom.playlistSongSearchInput.value='';
     dom.playlistSongSearchInput.hidden=true;
     dom.playlistSongSearchBtn?.setAttribute('aria-expanded','false');
   }
