@@ -376,6 +376,10 @@ function lyricLineGap(){
 
 function positionLyricsRing(){
   if(document.body.dataset.view!=='player'||!dom.lyricsInner||!dom.lyricsLines)return;
+  if(appSettings.playerVisualMode==='memory'&&typeof positionMemoryLyrics==='function'){
+    positionMemoryLyrics();
+    return;
+  }
   const lines=Array.from(dom.lyricsLines.querySelectorAll('.lyrics-line'));
   if(!lines.length)return;
   const wrap=dom.lyricsInner;
@@ -820,6 +824,7 @@ function setLyricsFontSize(value,save=true){
   document.body.dataset.largeText=String(state.lyricsFontSize>=24);
   if(dom.lyricsFontSlider)dom.lyricsFontSlider.value=String(state.lyricsFontSize);
   if(dom.lyricsFontValue)dom.lyricsFontValue.textContent=`${state.lyricsFontSize}px`;
+  if(typeof syncPlaylistHeaderSelectWidth==='function')syncPlaylistHeaderSelectWidth();
   if(document.body?.dataset.view==='player')requestAnimationFrame(positionLyricsRing);
   if(save)saveAppSettings();
 }

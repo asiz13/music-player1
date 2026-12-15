@@ -14,3 +14,5 @@ await copyFile("musicfree-worker.js", "www/musicfree-worker.js");
 await copyFile("musicfree-plugin-catalog.js", "www/musicfree-plugin-catalog.js");
 await copyFile("node_modules/crypto-js/crypto-js.js", "www/vendor/crypto-js.js");
 await copyFile("vendor/musicfree-modules.js", "www/vendor/musicfree-modules.js");
+await copyFile("vendor/xz-decompress.js", "www/vendor/xz-decompress.js");
+await copyFile("vendor/kugou_key.xz", "www/vendor/kugou_key.xz");

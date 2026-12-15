@@ -146,7 +146,7 @@ function createLocalImportPlaylist(){
 
 async function importLocalAudio(fileList){
   const files=Array.from(fileList||[]);
-  const audioFiles=files.filter(file=>file.type?.startsWith('audio/')||/\.(mp3|m4a|flac|wav|ogg|aac|opus|wma)$/i.test(file.name));
+  const audioFiles=files.filter(file=>isSupportedLocalAudioName(file.name,file.type));
   const lyricFiles=files.filter(file=>/\.(lrc|txt)$/i.test(file.name));
   if(!audioFiles.length){
     if(lyricFiles.length)await importLocalLyrics(lyricFiles);
@@ -160,17 +160,33 @@ async function importLocalAudio(fileList){
   const playlistAddedAt=Date.now();
   let imported=0;
   let lyricsMatched=0;
-  for(const file of audioFiles){
+  const failures=[];
+  for(const originalFile of audioFiles){
+    let unlocked=null;
+    let file=originalFile;
+    try{
+      unlocked=await decryptLocalAudioFileIfNeeded(originalFile);
+      if(unlocked)file=unlocked.file;
+    }catch(error){
+      failures.push(error.message||`${originalFile.name}: 解密失败`);
+      continue;
+    }
     const key='local-'+(crypto.randomUUID ? crypto.randomUUID() : Date.now()+'-'+Math.random().toString(16).slice(2));
-    const base=file.name.replace(/\.[^.]+$/,'');
+    const base=originalFile.name.replace(/\.[^.]+$/,'');
     const parts=base.split(/\s+-\s+/,2);
-    const relativePath=file.relativePath||file.webkitRelativePath||file.name;
+    const relativePath=originalFile.relativePath||originalFile.webkitRelativePath||originalFile.name;
     const lyricFile=lyricsByPath.get(normalizeLocalTrackName(relativePath));
     const lyricKey=lyricFile?`lrc-${key}`:'';
-    const importedAt=Number(file.lastModified)>0?Number(file.lastModified):playlistAddedAt;
+    const importedAt=Number(originalFile.lastModified)>0?Number(originalFile.lastModified):playlistAddedAt;
+    const title=unlocked?.title||(parts.length>1?parts[1]:base);
+    const artist=unlocked?.artist||(parts.length>1?parts[0]:'本地文件');
+    const cover=unlocked?.coverBlob?URL.createObjectURL(unlocked.coverBlob):null;
     const track={
-      uid:key,source:'local',localFileKey:key,title:parts.length>1?parts[1]:base,
-      localFileName:file.name,localRelativePath:relativePath,artist:parts.length>1?parts[0]:'本地文件',album:'',cover:null,
+      uid:key,source:'local',localFileKey:key,title,
+      localFileName:file.name,localOriginalName:originalFile.name,localRelativePath:relativePath,
+      artist,album:unlocked?.album||'',cover,
+      localEncryptedFormat:unlocked?.encryptedFormat||undefined,
+      localUnlockSource:unlocked?.source||undefined,
       lrc:lyricFile?await readLrcText(lyricFile):await readEmbeddedLyrics(file),lrcFileKey:lyricKey||undefined,
       audioUrl:URL.createObjectURL(file),detailsLoaded:true,importedAt,playlistAddedAt
     };
@@ -185,13 +201,40 @@ async function importLocalAudio(fileList){
       imported++;
     }
   }
+  if(!imported){
+    state.playlists=state.playlists.filter(item=>item.id!==playlist.id);
+    renderPlaylistOptions();
+    renderPlaylistList();
+    const detail=failures.slice(0,2).join('；');
+    showToast(detail||'所选文件没有可导入的本地歌曲');
+    return;
+  }
   state.selectedPlaylistId=playlist.id;
   renderPlaylistOptions();
   dom.playlistHeaderSelect.value=playlist.id;
   saveLibraryToStorage();
   selectLibrary('playlist',playlist.id);
   renderPlaylistList();
-  showToast(`已导入 ${imported} 首本地歌曲${lyricsMatched?`，自动匹配 ${lyricsMatched} 首歌词`:''}`);
+  const failureTail=failures.length?`，${failures.length} 个文件未导入`:'';
+  showToast(`已导入 ${imported} 首本地歌曲${lyricsMatched?`，自动匹配 ${lyricsMatched} 首歌词`:''}${failureTail}`);
+}
+
+async function materializeNativeEncryptedEntry(entry){
+  if(!nativeMusicSquare?.prepareLocalAudio)throw new Error('当前安装包缺少本地文件读取能力');
+  const prepared=await nativeMusicSquare.prepareLocalAudio({
+    uri:entry.uri,
+    name:entry.name||'local-encrypted-audio'
+  });
+  if(!prepared?.path||!window.Capacitor?.convertFileSrc)throw new Error('无法读取加密本地文件');
+  const response=await fetch(window.Capacitor.convertFileSrc(prepared.path));
+  if(!response.ok)throw new Error(`读取加密文件失败（HTTP ${response.status}）`);
+  const blob=await response.blob();
+  const sourceFile=typeof File==='function'
+    ?new File([blob],entry.name||prepared.name||'local-encrypted-audio',{
+      type:blob.type||'application/octet-stream',lastModified:Date.now()
+    })
+    :blob;
+  return await decryptLocalEncryptedFile(sourceFile);
 }
 
 async function importNativeFileEntries(files,lyricsOnly=false){
@@ -201,33 +244,60 @@ async function importNativeFileEntries(files,lyricsOnly=false){
   const playlist=audioFiles.length?createLocalImportPlaylist():null;
   const playlistAddedAt=Date.now();
   let imported=0;
+  const failures=[];
   for(const file of audioFiles){
-    const base=file.name.replace(/\.[^.]+$/,'');
+    let unlocked=null;
+    try{
+      if(file.encrypted||isEncryptedLocalMusicName(file.name))unlocked=await materializeNativeEncryptedEntry(file);
+    }catch(error){
+      failures.push(error.message||`${file.name}: 解密失败`);
+      continue;
+    }
+    const base=(file.name||unlocked?.fileName||'local-audio').replace(/\.[^.]+$/,'');
     const parts=base.split(/\s+-\s+/,2);
-    const title=file.title|| (parts.length>1?parts[1]:base);
-    const artist=file.artist|| (parts.length>1?parts[0]:'本地文件');
+    const title=unlocked?.title||file.title||(parts.length>1?parts[1]:base);
+    const artist=unlocked?.artist||file.artist||(parts.length>1?parts[0]:'本地文件');
     const trackPath=file.relativePath||file.name;
     const lyricMatch=lyricFiles.find(item=>
       normalizeLocalTrackName(item.relativePath||item.name)===normalizeLocalTrackName(trackPath)
     );
-    const track=getLocalTracks().find(item=>item.nativeUri===file.uri)||{
+    const key='local-'+(crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(16).slice(2));
+    const track=getLocalTracks().find(item=>unlocked
+      ?item.localOriginalName===file.name&&item.localRelativePath===trackPath
+      :item.nativeUri===file.uri)||{
       uid:'local-'+(crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(16).slice(2)),
       source:'local',
-      nativeUri:file.uri,
-      localFileName:file.name,
+      nativeUri:unlocked?undefined:file.uri,
+      localFileKey:unlocked?key:undefined,
+      localFileName:unlocked?.fileName||file.name,
+      localOriginalName:unlocked?file.name:undefined,
       localRelativePath:trackPath,
       title,
       artist,
-      album:file.album||'',
-      cover:null,
-      lrc:file.lyrics||'',
+      album:unlocked?.album||file.album||'',
+      cover:unlocked?.coverBlob?URL.createObjectURL(unlocked.coverBlob):null,
+      lrc:lyricMatch?.text||file.lyrics||'',
       duration:Number(file.durationMs)>0?Number(file.durationMs)/1000:undefined,
       detailsLoaded:true,
+      audioUrl:unlocked?URL.createObjectURL(unlocked.file):undefined,
+      localEncryptedFormat:unlocked?.encryptedFormat||undefined,
+      localUnlockSource:unlocked?.source||undefined,
       importedAt:playlistAddedAt
     };
     track.title=title;
     track.artist=artist;
-    track.album=file.album||track.album||'';
+    track.album=unlocked?.album||file.album||track.album||'';
+    if(unlocked){
+      track.nativeUri=null;
+      track.localFileKey=track.localFileKey||key;
+      track.localFileName=unlocked.fileName;
+      track.localOriginalName=file.name;
+      track.localEncryptedFormat=unlocked.encryptedFormat;
+      track.localUnlockSource=unlocked.source;
+      track.audioUrl=track.audioUrl||URL.createObjectURL(unlocked.file);
+      track.detailsLoaded=true;
+      try{await saveLocalFile(track.localFileKey,unlocked.file);}catch(error){console.warn('decrypted local audio save failed',error);}
+    }
     if(Number(file.durationMs)>0)track.duration=Number(file.durationMs)/1000;
     track.localRelativePath=trackPath;
     if(!normalizedTrackTimestamp(track.importedAt))track.importedAt=playlistAddedAt;
@@ -238,6 +308,14 @@ async function importNativeFileEntries(files,lyricsOnly=false){
       playlist.tracks.push(cloneTrackForPlaylist(track,playlistAddedAt));
       imported++;
     }
+  }
+  if(audioFiles.length&&playlist&&!imported){
+    state.playlists=state.playlists.filter(item=>item.id!==playlist.id);
+    renderPlaylistOptions();
+    renderPlaylistList();
+    const detail=failures.slice(0,2).join('；');
+    showToast(detail||'没有成功解密的本地歌曲');
+    return {audioCount:audioFiles.length,imported:0,lyricsImported:0};
   }
   let lyricsImported=0;
   for(const file of lyricFiles){
@@ -258,7 +336,7 @@ async function importNativeFileEntries(files,lyricsOnly=false){
     saveLibraryToStorage();
     renderPlaylistList();
   }
-  if(audioFiles.length)showToast(`已导入 ${imported} 首本地歌曲${lyricsImported?`，匹配 ${lyricsImported} 首歌词`:''}`);
+  if(audioFiles.length)showToast(`已导入 ${imported} 首本地歌曲${lyricsImported?`，匹配 ${lyricsImported} 首歌词`:''}${failures.length?`，${failures.length} 个文件未导入`:''}`);
   else showToast(lyricsImported?`已匹配 ${lyricsImported} 首本地歌词`:'所选目录未包含可识别的本地歌曲或歌词');
   return {audioCount:audioFiles.length,imported,lyricsImported};
 }
@@ -491,6 +569,7 @@ function selectLibrary(type,playlistId,options={}){
   dom.playlistHeaderSelect.value=type==='favorites'
     ?FAVORITES_PLAYLIST_ID
     :type==='playlist'?playlistId||'':'';
+  if(typeof syncPlaylistHeaderSelectWidth==='function')syncPlaylistHeaderSelectWidth();
   document.querySelectorAll('[data-library]').forEach(button=>button.classList.toggle('active',button.dataset.library===type));
   document.querySelectorAll('.playlist-tree-row').forEach(button=>{
     const active=type==='favorites'
@@ -552,9 +631,12 @@ function renderPlaylistTree(){
     item.append(row,rename);
     tree.appendChild(item);
   });
-  const activeId=state.playContext.type==='favorites'
+  const activeTab=document.querySelector('.playlist-tab.active')?.dataset.tab||'results';
+  const activeId=activeTab==='favorites'
     ?FAVORITES_PLAYLIST_ID
-    :state.playContext.type==='playlist'?state.playContext.playlistId:'';
+    :activeTab==='playlists'
+      ?(state.selectedPlaylistId||state.playlists[0]?.id||'')
+      :'';
   tree.querySelectorAll('.playlist-tree-row').forEach(row=>row.classList.toggle('active',row.dataset.playlistId===activeId));
 }
 

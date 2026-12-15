@@ -18,15 +18,10 @@ async function init(){
   try{const lg=localStorage.getItem('pikachu-music-lang'); if(lg)state.language=lg;}catch(e){}
   loadLibraryFromStorage();
   await restoreLocalAudio();
-  const hasSavedAppSettings=Boolean(localStorage.getItem(APP_SETTINGS_KEY));
   loadAppSettings();
   await restoreBackgroundAssets();
   renderMusicFreeSources();
   renderMusicFreeInstalled();
-  const savedHue=appSettings.hue;
-  const savedTheme=localStorage.getItem('musicsquare-theme')||'orchid';
-  setTheme(savedTheme);
-  if(hasSavedAppSettings)setHue(savedHue);
   applySettings();
   if(appSettings.rainDensity==='light')rebuildPanelRain();
   const savedName=localStorage.getItem('musicsquare-profile-name');
@@ -38,6 +33,8 @@ async function init(){
     $('avatar-placeholder').hidden=true;
   }
   setupEvents();
+  setupExperienceEvents();
+  applyExperienceSettings();
   setupPlayerLayoutObserver();
   setLanguage(state.language);
   if(appSettings.playerStageCollapsed)document.body.dataset.playerStage='collapsed';
@@ -48,6 +45,7 @@ async function init(){
   updateDockNavigation();
   updatePlayerStageUI();
   syncNativeSettings();
+  void restoreMemoryPhotos();
   connectNativePlayback();
   connectNativeFloatingCommands();
   window.addEventListener('pagehide',()=>{

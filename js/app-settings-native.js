@@ -34,13 +34,14 @@ function backgroundModeFor(target){
     :'gradient';
 }
 
-function backgroundFlowFor(target){
-  return Boolean(appSettings.colorFlows[normalizeBackgroundTarget(target)]);
+function gradientDirectionFor(target){
+  return appSettings.gradientDirections[normalizeBackgroundTarget(target)]==='vertical'
+    ?'vertical'
+    :'diagonal';
 }
 
-function solidBackgroundFor(target){
-  const color=appSettings.solidColors[normalizeBackgroundTarget(target)];
-  return /^#[0-9a-f]{6}$/i.test(color||'')?color:'#f1ecef';
+function backgroundFlowFor(target){
+  return Boolean(appSettings.colorFlows[normalizeBackgroundTarget(target)]);
 }
 
 function backgroundUrlFor(target){
@@ -63,10 +64,14 @@ function renderBackgroundTargetUI(){
   });
   const flowToggle=$('setting-color-flow');
   if(flowToggle)flowToggle.checked=backgroundFlowFor(target);
-  const solidInput=$('solid-background-color');
-  if(solidInput)solidInput.value=solidBackgroundFor(target);
-  const solidRow=$('solid-bg-row');
-  if(solidRow)solidRow.hidden=mode!=='solid';
+  const count=clampGradientColorCount(appSettings.gradientColorCount,3);
+  const directionSelect=$('gradient-direction-select');
+  if(directionSelect){
+    directionSelect.value=gradientDirectionFor(target);
+    directionSelect.disabled=count===1;
+  }
+  const directionControl=$('gradient-direction-control')||directionSelect?.closest('label');
+  if(directionControl)directionControl.toggleAttribute('hidden',count===1);
   const imageRow=$('image-bg-row');
   if(imageRow)imageRow.hidden=mode!=='image';
   const positionRow=$('image-bg-position-row');
@@ -94,7 +99,7 @@ function applyActiveBackground(){
   const meta=normalizeBackgroundMeta(appSettings.backgroundMeta[target]);
   document.body.dataset.background=mode;
   document.body.dataset.colorFlow=backgroundFlowFor(target)?'true':'false';
-  document.body.style.setProperty('--solid-bg-color',solidBackgroundFor(target));
+  applyGradientPalette(target);
   if(mode==='image'&&url){
     document.body.style.setProperty('--background-image',`url("${url.replace(/"/g,'%22')}")`);
     document.body.style.setProperty('--background-position',`${meta.positionX}% ${meta.positionY}%`);
@@ -128,28 +133,234 @@ function setBackgroundTarget(target){
   saveAppSettings();
 }
 
+const GRADIENT_DEFAULT_COLORS=['#f2dfe7','#e1edf5','#f2e2eb','#e8e4f3','#dfeef2','#f4e9dc','#e6e9f5'];
+const THEME_PRESET_HUES={orchid:334,citrus:28,lagoon:168};
+const GRADIENT_COLOR_PATTERN=/^#[0-9a-f]{6}$/i;
+/* Keeps the unquantized HSL targets for each slot so fast pointer drags do not
+ * compound 8-bit rounding drift between frames. Re-derived from the saved hex
+ * colors whenever they no longer match (load, reset, external edits). */
+let gradientColorStates=[];
+
+function normalizeHueValue(value){
+  const number=Number(value);
+  if(!Number.isFinite(number))return 0;
+  return ((Math.round(number)%360)+360)%360;
+}
+
+function normalizeGradientColor(color,fallback){
+  return GRADIENT_COLOR_PATTERN.test(String(color||''))
+    ?String(color).toLowerCase()
+    :(fallback||GRADIENT_DEFAULT_COLORS[0]);
+}
+
+function clampGradientColorCount(value,fallback=3){
+  const number=Number(value);
+  if(!Number.isFinite(number))return fallback;
+  return Math.max(1,Math.min(7,Math.round(number)));
+}
+
+function hexToHsl(color){
+  const match=String(color||'').match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+  if(!match)return {h:0,s:0,l:0};
+  const [r,g,b]=match.slice(1).map(value=>parseInt(value,16)/255);
+  const max=Math.max(r,g,b);
+  const min=Math.min(r,g,b);
+  const l=(max+min)/2;
+  const delta=max-min;
+  if(delta===0)return {h:0,s:0,l};
+  const s=delta/(1-Math.abs(2*l-1));
+  let h;
+  if(max===r)h=((g-b)/delta)%6;
+  else if(max===g)h=(b-r)/delta+2;
+  else h=(r-g)/delta+4;
+  h*=60;
+  if(h<0)h+=360;
+  return {h,s,l};
+}
+
+function hslToHex(h,s,l){
+  const hue=((Number(h)%360)+360)%360;
+  const saturation=Math.max(0,Math.min(1,Number(s)||0));
+  const lightness=Math.max(0,Math.min(1,Number(l)||0));
+  const chroma=(1-Math.abs(2*lightness-1))*saturation;
+  const segment=hue/60;
+  const second=chroma*(1-Math.abs((segment%2)-1));
+  let r=0,g=0,b=0;
+  if(segment<1)[r,g,b]=[chroma,second,0];
+  else if(segment<2)[r,g,b]=[second,chroma,0];
+  else if(segment<3)[r,g,b]=[0,chroma,second];
+  else if(segment<4)[r,g,b]=[0,second,chroma];
+  else if(segment<5)[r,g,b]=[second,0,chroma];
+  else [r,g,b]=[chroma,0,second];
+  const offset=lightness-chroma/2;
+  const channel=value=>Math.max(0,Math.min(255,Math.round((value+offset)*255)))
+    .toString(16)
+    .padStart(2,'0');
+  return `#${channel(r)}${channel(g)}${channel(b)}`;
+}
+
+function hueOfGradientColor(color){
+  return normalizeHueValue(hexToHsl(color).h);
+}
+
+function syncGradientColorStates(){
+  if(!Array.isArray(gradientColorStates))gradientColorStates=[];
+  for(let index=0;index<7;index++){
+    const color=normalizeGradientColor(appSettings.gradientColors[index],GRADIENT_DEFAULT_COLORS[index]);
+    const current=gradientColorStates[index];
+    const matches=current&&
+      Number.isFinite(current.h)&&Number.isFinite(current.s)&&Number.isFinite(current.l)&&
+      hslToHex(current.h,current.s,current.l)===color;
+    if(!matches)gradientColorStates[index]=hexToHsl(color);
+  }
+  gradientColorStates.length=7;
+  return gradientColorStates;
+}
+
+function themeForHue(hue){
+  return Object.keys(THEME_PRESET_HUES).find(theme=>THEME_PRESET_HUES[theme]===hue)||'';
+}
+
+function renderThemeSelection(theme){
+  const active=theme||'';
+  document.querySelectorAll('.theme-swatch').forEach(button=>{
+    button.setAttribute('aria-pressed',String(button.dataset.theme===active));
+  });
+  if(active){
+    document.body.dataset.theme=active;
+    try{localStorage.setItem('musicsquare-theme',active);}catch(e){}
+  }else{
+    document.body.dataset.theme='custom';
+    try{localStorage.removeItem('musicsquare-theme');}catch(e){}
+  }
+}
+
 function updateHueWheel(){
   const wheel=$('hue-wheel');
-  if(!wheel)return;
-  wheel.style.setProperty('--hue-angle',`${appSettings.hue}deg`);
-  wheel.setAttribute('aria-valuenow',String(appSettings.hue));
-  document.body.style.setProperty('--theme-hue',String(appSettings.hue));
-  document.body.style.setProperty('--gradient-hue-shift',`${appSettings.hue-334}deg`);
+  const hue=normalizeHueValue(appSettings.hue);
+  appSettings.hue=hue;
+  document.body.style.setProperty('--theme-hue',String(hue));
+  document.body.style.removeProperty('--gradient-hue-shift');
+  if(wheel){
+    wheel.style.setProperty('--hue-angle',`${hue}deg`);
+    wheel.setAttribute('aria-valuenow',String(hue));
+  }
+  renderThemeSelection(themeForHue(hue));
+}
+
+function rotateGradientColors(delta){
+  const shift=((Number(delta)||0)%360+360)%360;
+  if(!shift)return false;
+  syncGradientColorStates();
+  gradientColorStates=gradientColorStates.map(state=>{
+    if(state.s<=0.0001)return state;
+    return {h:((state.h+shift)%360+360)%360,s:state.s,l:state.l};
+  });
+  appSettings.gradientColors=gradientColorStates.map(state=>hslToHex(state.h,state.s,state.l));
+  return true;
 }
 
 function setHue(value,save=true){
-  appSettings.hue=((Math.round(value)%360)+360)%360;
+  const hue=normalizeHueValue(value);
+  const delta=((hue-appSettings.hue)%360+360)%360;
+  rotateGradientColors(delta);
+  appSettings.hue=hue;
   updateHueWheel();
-  if(save)saveAppSettings();
+  applyGradientColors(save);
+}
+
+function gradientStopsForColors(colors){
+  const first=colors[0]||GRADIENT_DEFAULT_COLORS[0];
+  if(colors.length<=1)return `${first} 0%, ${first} 100%`;
+  return colors.map((color,index)=>
+    `${color} ${Math.round(index/(colors.length-1)*1000)/10}%`
+  ).join(', ');
+}
+
+function colorFlowStopsForColors(colors){
+  if(colors.length<=1)return gradientStopsForColors(colors);
+  const flowColors=[...colors,...colors,colors[0]];
+  return flowColors.map((color,index)=>
+    `${color} ${Math.round(index/(flowColors.length-1)*1000)/10}%`
+  ).join(', ');
+}
+
+function applyGradientPalette(target=currentBackgroundTarget()){
+  const page=normalizeBackgroundTarget(target);
+  const count=clampGradientColorCount(appSettings.gradientColorCount,3);
+  const colors=[];
+  for(let index=0;index<7;index++){
+    const color=normalizeGradientColor(appSettings.gradientColors[index],GRADIENT_DEFAULT_COLORS[index]);
+    appSettings.gradientColors[index]=color;
+    document.body.style.setProperty(`--gradient-color-${index+1}`,color);
+    if(index<count)colors.push(color);
+  }
+  const direction=gradientDirectionFor(page);
+  const angle=direction==='vertical'?'180deg':'135deg';
+  const stops=gradientStopsForColors(colors);
+  const flowStops=colorFlowStopsForColors(colors);
+  document.body.style.setProperty('--gradient-angle',angle);
+  document.body.style.setProperty('--gradient-stops',stops);
+  document.body.style.setProperty('--gradient-flow-stops',flowStops);
+  if(count===1){
+    document.body.style.setProperty('--gradient-bg',colors[0]);
+    document.body.style.setProperty('--gradient-flow-image','none');
+  }else{
+    document.body.style.setProperty('--gradient-bg',`linear-gradient(${angle}, ${stops})`);
+    document.body.style.setProperty('--gradient-flow-image',`linear-gradient(${angle}, ${flowStops})`);
+  }
+  document.body.dataset.gradientDirection=direction;
+  document.body.dataset.gradientCount=String(count);
+}
+
+function gradientStopLabel(index,count){
+  if(count===1)return '底色';
+  if(index===0)return '起始色';
+  if(count===2)return '结束色';
+  if(index===1)return '中间色';
+  if(index===2)return '结束色';
+  return `颜色 ${index+1}`;
 }
 
 function applyGradientColors(save=true){
-  appSettings.gradientColors.forEach((color,index)=>{
-    document.body.style.setProperty(`--gradient-color-${index+1}`,color);
+  const count=clampGradientColorCount(appSettings.gradientColorCount,3);
+  appSettings.gradientColorCount=count;
+  syncGradientColorStates();
+  for(let index=0;index<7;index++){
+    const color=normalizeGradientColor(appSettings.gradientColors[index],GRADIENT_DEFAULT_COLORS[index]);
+    appSettings.gradientColors[index]=color;
     const input=$(`gradient-color-${index+1}`);
-    if(input)input.value=color;
-  });
+    if(input){
+      input.value=color;
+      const stop=input.closest('.gradient-stop');
+      if(stop){
+        stop.toggleAttribute('hidden',index>=count);
+        const label=stop.querySelector('span');
+        if(label)label.textContent=gradientStopLabel(index,count);
+      }
+    }
+  }
+  applyGradientPalette(currentBackgroundTarget());
+  const countSelect=$('gradient-color-count');
+  if(countSelect)countSelect.value=String(count);
+  const directionSelect=$('gradient-direction-select');
+  if(directionSelect){
+    directionSelect.value=gradientDirectionFor(appSettings.backgroundTarget);
+    directionSelect.disabled=count===1;
+  }
+  const directionControl=$('gradient-direction-control')||directionSelect?.closest('label');
+  if(directionControl)directionControl.toggleAttribute('hidden',count===1);
   if(save)saveAppSettings();
+}
+
+function setGradientColor(index,color){
+  const slot=Math.max(0,Math.min(6,Number(index)||0));
+  const next=normalizeGradientColor(color,GRADIENT_DEFAULT_COLORS[slot]);
+  appSettings.gradientColors[slot]=next;
+  syncGradientColorStates();
+  appSettings.hue=hueOfGradientColor(next);
+  updateHueWheel();
+  applyGradientColors(true);
 }
 
 function applyWaveformColor(save=true){
@@ -202,22 +413,23 @@ function applyWaveformBroken(save=true){
 }
 
 function resetGradientColors(){
-  appSettings.gradientColors=['#f2dfe7','#e1edf5','#f2e2eb'];
-  setTheme('orchid');
+  appSettings.gradientColors=[...GRADIENT_DEFAULT_COLORS];
+  appSettings.gradientColorCount=3;
+  appSettings.hue=THEME_PRESET_HUES.orchid;
+  gradientColorStates=[];
   applyGradientColors(false);
+  updateHueWheel();
   saveAppSettings();
 }
 
 function setTheme(theme){
-  const presets={orchid:334,citrus:28,lagoon:168};
-  if(!(theme in presets))theme='orchid';
-  document.body.dataset.theme=theme;
-  setHue(presets[theme],false);
-  document.querySelectorAll('.theme-swatch').forEach(button=>{
-    button.setAttribute('aria-pressed',String(button.dataset.theme===theme));
-  });
-  try{localStorage.setItem('musicsquare-theme',theme);}catch(e){}
-  saveAppSettings();
+  if(!(theme in THEME_PRESET_HUES))theme='orchid';
+  const target=THEME_PRESET_HUES[theme];
+  const delta=((target-appSettings.hue)%360+360)%360;
+  rotateGradientColors(delta);
+  appSettings.hue=target;
+  updateHueWheel();
+  applyGradientColors(true);
 }
 
 function setMaterialStyle(style,save=true){
@@ -247,10 +459,31 @@ function setColorFlow(enabled,save=true,target=appSettings.backgroundTarget){
 function loadAppSettings(){
   try{
     const saved=JSON.parse(localStorage.getItem(APP_SETTINGS_KEY)||'{}');
-    if(Number.isFinite(saved.hue))appSettings.hue=((Math.round(saved.hue)%360)+360)%360;
-    if(Array.isArray(saved.gradientColors)&&saved.gradientColors.length===3){
-      appSettings.gradientColors=saved.gradientColors.map((color,index)=>
-        /^#[0-9a-f]{6}$/i.test(color)?color:appSettings.gradientColors[index]);
+    gradientColorStates=[];
+    if(Number.isFinite(saved.hue))appSettings.hue=normalizeHueValue(saved.hue);
+    const savedGradientColors=Array.isArray(saved.gradientColors)
+      ?saved.gradientColors.slice(0,7)
+      :[];
+    if(savedGradientColors.length>=1){
+      appSettings.gradientColors=savedGradientColors.map((color,index)=>
+        normalizeGradientColor(color,GRADIENT_DEFAULT_COLORS[index]));
+      while(appSettings.gradientColors.length<7){
+        appSettings.gradientColors.push(GRADIENT_DEFAULT_COLORS[appSettings.gradientColors.length]);
+      }
+      appSettings.gradientColorCount=Math.max(1,Math.min(7,savedGradientColors.length));
+    }
+    if(Number.isFinite(saved.gradientColorCount)){
+      appSettings.gradientColorCount=clampGradientColorCount(
+        saved.gradientColorCount,
+        appSettings.gradientColorCount
+      );
+    }
+    if(saved.gradientDirections&&typeof saved.gradientDirections==='object'){
+      for(const target of ['home','player']){
+        if(['diagonal','vertical'].includes(saved.gradientDirections[target])){
+          appSettings.gradientDirections[target]=saved.gradientDirections[target];
+        }
+      }
     }
     if(/^#[0-9a-f]{6}$/i.test(saved.waveformColor||''))appSettings.waveformColor=saved.waveformColor;
     if(typeof saved.waveformBroken==='boolean')appSettings.waveformBroken=saved.waveformBroken;
@@ -275,23 +508,51 @@ function loadAppSettings(){
     if(['dense','light'].includes(saved.rainDensity))appSettings.rainDensity=saved.rainDensity;
     if(typeof saved.rainUnderlay==='boolean')appSettings.rainUnderlay=saved.rainUnderlay;
     if(Number.isFinite(saved.lyricsFontSize))appSettings.lyricsFontSize=Math.max(12,Math.min(32,Math.round(saved.lyricsFontSize)));
-    if(saved.backgroundModes&&typeof saved.backgroundModes==='object'){
-      for(const target of ['home','player']){
-        if(['gradient','image'].includes(saved.backgroundModes[target])){
-          appSettings.backgroundModes[target]=saved.backgroundModes[target];
-        }
-      }
-    }else if(['gradient','image'].includes(saved.backgroundMode)){
-      appSettings.backgroundModes.home=saved.backgroundMode;
-      appSettings.backgroundModes.player=saved.backgroundMode;
-    }
+    const savedBackgroundTarget=['home','player'].includes(saved.backgroundTarget)
+      ?saved.backgroundTarget
+      :'home';
+    const legacySolidColors={};
     if(saved.solidColors&&typeof saved.solidColors==='object'){
       for(const target of ['home','player']){
-        if(/^#[0-9a-f]{6}$/i.test(saved.solidColors[target]||''))appSettings.solidColors[target]=saved.solidColors[target];
+        if(GRADIENT_COLOR_PATTERN.test(String(saved.solidColors[target]||''))){
+          legacySolidColors[target]=String(saved.solidColors[target]).toLowerCase();
+        }
       }
-    }else if(/^#[0-9a-f]{6}$/i.test(saved.solidColor||'')){
-      appSettings.solidColors.home=saved.solidColor;
-      appSettings.solidColors.player=saved.solidColor;
+    }else if(GRADIENT_COLOR_PATTERN.test(String(saved.solidColor||''))){
+      legacySolidColors.home=String(saved.solidColor).toLowerCase();
+      legacySolidColors.player=String(saved.solidColor).toLowerCase();
+    }
+    const legacySolidTargets=[];
+    const normalizeSavedBackgroundMode=mode=>{
+      if(mode==='solid')return 'gradient';
+      return ['gradient','image'].includes(mode)?mode:'';
+    };
+    if(saved.backgroundModes&&typeof saved.backgroundModes==='object'){
+      for(const target of ['home','player']){
+        const rawMode=saved.backgroundModes[target];
+        if(rawMode==='solid')legacySolidTargets.push(target);
+        const normalizedMode=normalizeSavedBackgroundMode(rawMode);
+        if(normalizedMode)appSettings.backgroundModes[target]=normalizedMode;
+      }
+    }else if(saved.backgroundMode){
+      if(saved.backgroundMode==='solid')legacySolidTargets.push('home','player');
+      const normalizedMode=normalizeSavedBackgroundMode(saved.backgroundMode);
+      if(normalizedMode){
+        appSettings.backgroundModes.home=normalizedMode;
+        appSettings.backgroundModes.player=normalizedMode;
+      }
+    }
+    if(legacySolidTargets.length){
+      const preferredSolidTargets=legacySolidTargets.includes(savedBackgroundTarget)
+        ?[savedBackgroundTarget,...legacySolidTargets]
+        :legacySolidTargets;
+      const legacySolidColor=preferredSolidTargets
+        .map(target=>legacySolidColors[target])
+        .find(Boolean);
+      if(legacySolidColor){
+        appSettings.gradientColors[0]=legacySolidColor;
+        appSettings.gradientColorCount=1;
+      }
     }
     if(saved.backgroundImages&&typeof saved.backgroundImages==='object'){
       for(const target of ['home','player']){
@@ -314,6 +575,16 @@ function loadAppSettings(){
     if(['home','player'].includes(saved.backgroundTarget))appSettings.backgroundTarget=saved.backgroundTarget;
     if(typeof saved.playerStageCollapsed==='boolean')appSettings.playerStageCollapsed=saved.playerStageCollapsed;
     if(typeof saved.playerControlsCollapsed==='boolean')appSettings.playerControlsCollapsed=saved.playerControlsCollapsed;
+    if(typeof saved.compactHome==='boolean')appSettings.compactHome=saved.compactHome;
+    if(['vinyl','memory'].includes(saved.playerVisualMode))appSettings.playerVisualMode=saved.playerVisualMode;
+    if(Array.isArray(saved.memoryPhotoKeys)){
+      appSettings.memoryPhotoKeys=saved.memoryPhotoKeys.filter(key=>typeof key==='string'&&key).slice(0,24);
+    }
+    if(Array.isArray(saved.memoryPhotoImages)){
+      appSettings.memoryPhotoImages=saved.memoryPhotoImages
+        .filter(name=>typeof name==='string')
+        .slice(0,24);
+    }
     if(typeof saved.keepAlive==='boolean')appSettings.keepAlive=saved.keepAlive;
     if(typeof saved.floatingLyrics==='boolean')appSettings.floatingLyrics=saved.floatingLyrics;
     if(typeof saved.systemFont==='boolean')appSettings.systemFont=saved.systemFont;
@@ -360,6 +631,7 @@ function applySettings(){
   $('setting-rain-underlay').checked=appSettings.rainUnderlay;
   document.body.dataset.rainUnderlay=String(appSettings.rainUnderlay);
   $('setting-system-font').checked=appSettings.systemFont;
+  $('setting-compact-home').checked=appSettings.compactHome;
   $('setting-color-flow').checked=backgroundFlowFor(appSettings.backgroundTarget);
   setPlayerControlsCollapsed(appSettings.playerControlsCollapsed,false);
   $('setting-audio-effects').checked=appSettings.audioEffectsEnabled;

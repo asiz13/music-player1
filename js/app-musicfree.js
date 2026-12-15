@@ -117,14 +117,32 @@ function musicFreeLegacyKey(value){
     .replace(/\.v\d+(?:\.\d+)*$/i,'');
 }
 
+function musicFreePluginIdentity(value){
+  const identity=String(value||'')
+    .toLocaleLowerCase()
+    .replace(/\s+/g,'')
+    .replace(/[·._-]+/g,'')
+    .replace(/音乐|music/g,'')
+    .trim();
+  return /^(qq|tencent|腾讯)/.test(identity)?'qqmusic':identity;
+}
+
 function findMusicFreeCatalogEntry(plugin){
   if(!plugin)return null;
-  const direct=MUSICFREE_CATALOG.find(item=>item.id===plugin.id);
+  const direct=MUSICFREE_CATALOG.find(item=>
+    item.id===plugin.catalogId||item.id===plugin.id
+  );
   if(direct)return direct;
   const legacyKey=musicFreeLegacyKey(plugin.id||plugin.fileName||'');
-  return MUSICFREE_CATALOG.find(item=>
+  const legacy=MUSICFREE_CATALOG.find(item=>
     musicFreeLegacyKey(item.id)===legacyKey||
     musicFreeLegacyKey(item.fileName)===legacyKey
+  );
+  if(legacy)return legacy;
+  const identity=musicFreePluginIdentity(plugin.name);
+  if(!identity)return null;
+  return MUSICFREE_CATALOG.find(item=>
+    musicFreePluginIdentity(item.name)===identity
   )||null;
 }
 
@@ -139,9 +157,11 @@ function normalizeSavedMusicFreePlugin(plugin){
   if(!plugin||typeof plugin!=='object')return null;
   const current=findMusicFreeCatalogEntry(plugin);
   if(current){
+    const keepId=plugin.catalogId||MUSICFREE_CATALOG.some(item=>item.id===plugin.id);
     return {
       ...plugin,
-      id:current.id,
+      id:keepId?plugin.id:current.id,
+      catalogId:current.id,
       name:current.name||plugin.name,
       fileName:current.fileName,
       registryUrl:current.registryUrl,
@@ -180,7 +200,7 @@ function normalizeSavedMusicFreePlugin(plugin){
 function musicFreeHasUpdate(plugin){
   const current=findMusicFreeCatalogEntry(plugin);
   return Boolean(current&&(
-    (plugin.sha256&&plugin.sha256!==current.sha256)||
+    (plugin.sha256&&current.sha256&&plugin.sha256!==current.sha256)||
     (plugin.version&&plugin.version!==current.version)
   ));
 }
@@ -208,7 +228,177 @@ function upsertMusicFreeMeta(plugin){
   saveMusicFreeMeta();
 }
 
-async function loadMusicFreeCatalog(){
+function saveMusicFreeCatalogCache(){
+  try{
+    localStorage.setItem(MUSICFREE_CATALOG_CACHE_KEY,JSON.stringify({
+      version:2,
+      bundleCommit:MUSICFREE_COMMIT,
+      checkedAt:musicFreeCatalogLastRefresh,
+      network:musicFreeCatalogUsesNetwork,
+      catalog:MUSICFREE_CATALOG,
+      categories:MUSICFREE_CATEGORIES
+    }));
+  }catch(error){
+    console.warn('MusicFree catalog cache could not be saved',error);
+  }
+}
+
+async function fetchMusicFreeManifest(repository){
+  const sources=repository==='hebijunge'
+    ?[
+      'https://raw.githubusercontent.com/hebijunge/musicfree-plugins/master/mf-cats.json',
+      'https://cdn.jsdelivr.net/gh/hebijunge/musicfree-plugins@master/mf-cats.json'
+    ]
+    :[
+      'https://raw.githubusercontent.com/maotoumao/MusicFreePlugins/master/plugins.json',
+      'https://cdn.jsdelivr.net/gh/maotoumao/MusicFreePlugins@master/plugins.json'
+    ];
+  const failures=[];
+  for(const source of sources){
+    const requestUrl=`${source}${source.includes('?')?'&':'?'}t=${Date.now()}`;
+    try{
+      const response=await musicFreeHostRequest({
+        url:requestUrl,
+        method:'GET',
+        headers:{Accept:'application/json, text/plain, */*'}
+      });
+      if(response.status<200||response.status>=300)throw new Error(`HTTP ${response.status}`);
+      const text=String(response.body||'');
+      if(!text||text.length>5_000_000)throw new Error('清单为空或超过 5 MB');
+      const manifest=JSON.parse(text);
+      if(!Array.isArray(manifest?.plugins))throw new Error('清单格式不正确');
+      return manifest;
+    }catch(error){
+      failures.push(`${new URL(source).hostname}: ${error.message||'网络错误'}`);
+    }
+  }
+  throw new Error(`联网读取音源目录失败：${failures.join('；')}`);
+}
+
+function remoteMusicFreeCatalogEntries(manifest,repository){
+  const isGithubLibrary=repository==='hebijunge';
+  return manifest.plugins.flatMap(item=>{
+    try{
+      let fileName='';
+      let id='';
+      let downloadUrl='';
+      let registryUrl='';
+      let category=isGithubLibrary?'music':'official';
+      if(isGithubLibrary){
+        fileName=String(item.file||'');
+        if(!/^[a-z0-9._-]+\.js$/i.test(fileName))return [];
+        id=fileName.replace(/\.js$/i,'');
+        downloadUrl=`https://raw.githubusercontent.com/hebijunge/musicfree-plugins/master/plugins/${fileName}`;
+        registryUrl=downloadUrl;
+        category=MUSICFREE_BUNDLED_CATEGORIES.some(entry=>entry.key===item.category)
+          ?item.category
+          :'music';
+      }else{
+        const sourceUrl=new URL(String(item.url||''));
+        const match=sourceUrl.pathname.match(/\/dist\/([^/]+)\/index\.js$/i);
+        if(!match)return [];
+        fileName=`official-${match[1]}.plugin.js`;
+        id=fileName.replace(/\.js$/i,'');
+        downloadUrl=`https://raw.githubusercontent.com/maotoumao/MusicFreePlugins/v0.1/dist/${match[1]}/index.js`;
+        registryUrl=downloadUrl;
+      }
+      return [{
+        id,
+        name:String(item.name||id),
+        version:String(item.version||'1.0.0').replace(/^v/i,'')||'1.0.0',
+        fileName,
+        category,
+        source:isGithubLibrary?'hebijunge/musicfree-plugins':'maotoumao/MusicFreePlugins',
+        sourceLabel:isGithubLibrary?'GitHub 插件库':'MusicFree 官方示例',
+        topQuality:String(item.topQuality||''),
+        registryUrl,
+        downloadUrl,
+        networkCatalog:true,
+        checkedAt:Date.now()
+      }];
+    }catch(error){
+      return [];
+    }
+  });
+}
+
+function mergeRemoteMusicFreeCatalog(remoteEntries){
+  const catalog=MUSICFREE_CATALOG.map(plugin=>({...plugin}));
+  for(const remote of remoteEntries){
+    let index=catalog.findIndex(plugin=>plugin.id===remote.id);
+    if(index<0){
+      const remoteLegacy=musicFreeLegacyKey(remote.id);
+      index=catalog.findIndex(plugin=>
+        musicFreeLegacyKey(plugin.id)===remoteLegacy||
+        musicFreeLegacyKey(plugin.fileName)===remoteLegacy
+      );
+    }
+    if(index<0){
+      const identity=musicFreePluginIdentity(remote.name);
+      index=catalog.findIndex(plugin=>musicFreePluginIdentity(plugin.name)===identity);
+    }
+    if(index>=0){
+      const previous=catalog[index];
+      const sameRelease=previous.fileName===remote.fileName&&
+        previous.version===remote.version&&Boolean(previous.sha256);
+      catalog[index]={...remote,sha256:sameRelease?previous.sha256:undefined};
+    }else{
+      catalog.push({...remote});
+    }
+  }
+  return catalog;
+}
+
+function rebuildMusicFreeCategories(){
+  const definitions=new Map(MUSICFREE_BUNDLED_CATEGORIES.map(category=>[category.key,category]));
+  return [...definitions.values()].map(category=>({
+    ...category,
+    count:category.key==='all'
+      ?MUSICFREE_CATALOG.length
+      :MUSICFREE_CATALOG.filter(plugin=>plugin.category===category.key).length
+  }));
+}
+
+async function refreshMusicFreeCatalog(){
+  const results=await Promise.allSettled([
+    fetchMusicFreeManifest('hebijunge'),
+    fetchMusicFreeManifest('official')
+  ]);
+  const remoteEntries=[];
+  const failures=[];
+  results.forEach((result,index)=>{
+    if(result.status==='fulfilled'){
+      remoteEntries.push(...remoteMusicFreeCatalogEntries(
+        result.value,index===0?'hebijunge':'official'
+      ));
+    }else{
+      failures.push(result.reason?.message||'目录读取失败');
+    }
+  });
+  if(!remoteEntries.length)throw new Error(failures.join('；')||'没有找到可用音源');
+  MUSICFREE_CATALOG=mergeRemoteMusicFreeCatalog(remoteEntries);
+  MUSICFREE_CATEGORIES=rebuildMusicFreeCategories();
+  musicFreeCatalogLastRefresh=Date.now();
+  musicFreeCatalogUsesNetwork=true;
+  musicFreeCatalogRefreshWarning=failures[0]||'';
+  saveMusicFreeCatalogCache();
+  return MUSICFREE_CATALOG;
+}
+
+async function loadMusicFreeCatalog({refresh=false}={}){
+  if(refresh){
+    if(musicFreeCatalogUsesNetwork&&Date.now()-musicFreeCatalogLastRefresh<30_000){
+      return MUSICFREE_CATALOG;
+    }
+    const pending=refreshMusicFreeCatalog();
+    musicFreeCatalogPromise=pending;
+    try{
+      return await pending;
+    }catch(error){
+      musicFreeCatalogPromise=null;
+      throw error;
+    }
+  }
   if(musicFreeCatalogPromise)return musicFreeCatalogPromise;
   musicFreeCatalogPromise=Promise.resolve(MUSICFREE_CATALOG);
   return musicFreeCatalogPromise;
@@ -288,11 +478,49 @@ function renderMusicFreeInstalled(){
   });
 }
 
+let musicFreeCatalogSelection=null;
+
+function resetMusicFreeCatalogSelection(){
+  musicFreeCatalogSelection=new Set(appSettings.musicFreePlugins.map(plugin=>plugin.id));
+}
+
+function captureMusicFreeCatalogSelection(){
+  if(!musicFreeCatalogSelection)resetMusicFreeCatalogSelection();
+  const inputs=document.querySelectorAll('[data-musicfree-select]');
+  if(!inputs.length)return;
+  inputs.forEach(input=>{
+    if(input.checked)musicFreeCatalogSelection.add(input.value);
+    else musicFreeCatalogSelection.delete(input.value);
+  });
+}
+
+function musicFreeCatalogSelected(pluginId){
+  if(!musicFreeCatalogSelection)resetMusicFreeCatalogSelection();
+  return musicFreeCatalogSelection.has(pluginId);
+}
+
+function toggleMusicFreeCatalogSelection(pluginId,checked){
+  if(!musicFreeCatalogSelection)resetMusicFreeCatalogSelection();
+  if(checked)musicFreeCatalogSelection.add(pluginId);
+  else musicFreeCatalogSelection.delete(pluginId);
+}
+
+function selectAllMusicFreeCatalog(checked=true){
+  if(!musicFreeCatalogSelection)resetMusicFreeCatalogSelection();
+  document.querySelectorAll('[data-musicfree-select]').forEach(input=>{
+    if(input.disabled)return;
+    input.checked=checked;
+    toggleMusicFreeCatalogSelection(input.value,checked);
+  });
+}
+
 function renderMusicFreeCatalog(catalog){
   const wrap=$('musicfree-catalog-list');
   if(!wrap)return;
+  captureMusicFreeCatalogSelection();
   wrap.replaceChildren();
   const installed=new Set(appSettings.musicFreePlugins.map(plugin=>plugin.id));
+  if(!musicFreeCatalogSelection)resetMusicFreeCatalogSelection();
   const category=MUSICFREE_CATEGORIES.find(item=>item.key===musicFreeCatalogCategory)||
     MUSICFREE_CATEGORIES[MUSICFREE_CATEGORIES.length-1];
   const visible=category?.key==='all'
@@ -307,18 +535,22 @@ function renderMusicFreeCatalog(catalog){
     checkbox.type='checkbox';
     checkbox.value=plugin.id;
     checkbox.dataset.musicfreeSelect=plugin.id;
-    checkbox.checked=installed.has(plugin.id);
+    checkbox.checked=musicFreeCatalogSelected(plugin.id);
+    checkbox.addEventListener('change',()=>toggleMusicFreeCatalogSelection(plugin.id,checkbox.checked));
     const main=document.createElement('span');
     main.className='musicfree-plugin-main';
     const name=document.createElement('span');
     name.textContent=plugin.name;
     const meta=document.createElement('small');
     meta.className='musicfree-plugin-meta';
-    const imported=installed.has(plugin.id);
+    const imported=appSettings.musicFreePlugins.some(saved=>{
+      const current=findMusicFreeCatalogEntry(saved);
+      return saved.id===plugin.id||current?.id===plugin.id;
+    });
     meta.textContent=[
       `v${plugin.version}`,
       plugin.sourceLabel||'GitHub 插件库',
-      imported?'已导入':'SHA-256 已发布'
+      imported?'已导入':plugin.networkCatalog?'联网最新':(plugin.sha256?'SHA-256 已发布':'待联网校验')
     ].join(' · ');
     main.append(name,meta);
     row.append(checkbox,main);
@@ -343,6 +575,8 @@ function renderMusicFreeCategoryOptions(){
 }
 
 async function openMusicFreeManager(){
+  resetMusicFreeCatalogSelection();
+  $('musicfree-catalog-list')?.replaceChildren();
   $('musicfree-modal').classList.add('show');
   $('musicfree-import-status').textContent='正在读取订阅清单…';
   const updateAll=$('musicfree-update-all');
@@ -352,40 +586,75 @@ async function openMusicFreeManager(){
   try{
     const catalog=await loadMusicFreeCatalog();
     renderMusicFreeCatalog(catalog);
-    const githubCommit=MUSICFREE_BUNDLE_META.githubCommit?.slice(0,8)||'最新';
-    $('musicfree-import-status').textContent=
-      `目录 ${catalog.length} 个音源 · GitHub ${githubCommit} · 脚本哈希已校验`;
+    if(musicFreeCatalogUsesNetwork){
+      $('musicfree-import-status').textContent=
+        `联网目录 ${catalog.length} 个音源 · 已同步上游最新版本`;
+    }else{
+      const githubCommit=MUSICFREE_BUNDLE_META.githubCommit?.slice(0,8)||'最新';
+      $('musicfree-import-status').textContent=
+        `内置目录 ${catalog.length} 个音源 · GitHub ${githubCommit} · 点击更新全部可联网检查`;
+    }
   }catch(error){
     $('musicfree-import-status').textContent=error.message||'读取 MusicFree 清单失败';
   }
 }
 
-async function downloadVerifiedMusicFreePlugin(plugin){
+async function downloadMusicFreeCatalogPlugin(plugin,{preferNetwork=false}={}){
   const bundled=MUSICFREE_PLUGIN_SOURCES[plugin.fileName];
-  if(bundled){
+  if(bundled&&plugin.sha256&&!preferNetwork){
     const bytes=new TextEncoder().encode(bundled);
-    if(await musicFreeSha256Base64(bytes)!==plugin.sha256)throw new Error('内置插件 SHA-256 校验不匹配');
-    return bundled;
+    const sha256=await musicFreeSha256Base64(bytes);
+    if(sha256!==plugin.sha256)throw new Error('内置插件 SHA-256 校验不匹配');
+    return {code:bundled,sha256};
   }
-  const urls=[...new Set([
+  const urls=[
     plugin.downloadUrl,
-    plugin.registryUrl,
+    plugin.registryUrl
+  ];
+  if(plugin.source==='hebijunge/musicfree-plugins'){
+    urls.push(
+      `https://raw.githubusercontent.com/hebijunge/musicfree-plugins/master/plugins/${plugin.fileName}`,
+      `https://cdn.jsdelivr.net/gh/hebijunge/musicfree-plugins@master/plugins/${plugin.fileName}`,
+      `https://fastly.jsdelivr.net/gh/hebijunge/musicfree-plugins@master/plugins/${plugin.fileName}`
+    );
+  }else if(plugin.source==='maotoumao/MusicFreePlugins'){
+    const officialFile=String(plugin.fileName||'').match(/^official-(.+)\.plugin\.js$/i)?.[1];
+    if(officialFile){
+      urls.push(
+        `https://raw.githubusercontent.com/maotoumao/MusicFreePlugins/v0.1/dist/${officialFile}/index.js`,
+        `https://cdn.jsdelivr.net/gh/maotoumao/MusicFreePlugins@v0.1/dist/${officialFile}/index.js`
+      );
+    }
+  }
+  urls.push(
     `${MUSICFREE_CDN_BASE}${plugin.fileName}`,
     `https://fastly.jsdelivr.net/gh/hebijunge/musicfree-plugins@${MUSICFREE_COMMIT}/plugins/${plugin.fileName}`,
     `${MUSICFREE_RAW_BASE}${plugin.fileName}`
-  ].filter(Boolean))];
+  );
+  const candidates=[...new Set(urls.filter(Boolean))];
   const failures=[];
-  for(const url of urls){
+  for(const url of candidates){
     try{
-      const response=await musicFreeHostRequest({url,method:'GET',headers:{}});
+      const response=await musicFreeHostRequest({
+        url,
+        method:'GET',
+        headers:{Accept:'application/javascript, text/javascript, text/plain, */*'}
+      });
       if(response.status<200||response.status>=300){
         throw new Error(`HTTP ${response.status}`);
       }
       const code=String(response.body||'');
       const bytes=new TextEncoder().encode(code);
       if(!bytes.byteLength||bytes.byteLength>5_000_000)throw new Error('脚本为空或超过 5 MB');
-      if(await musicFreeSha256Base64(bytes)!==plugin.sha256)throw new Error('SHA-256 校验不匹配');
-      return new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+      const head=code.trimStart().slice(0,160).toLowerCase();
+      if(head.startsWith('<!doctype')||head.startsWith('<html')||head.startsWith('<?xml')){
+        throw new Error('地址返回的是网页而不是插件脚本');
+      }
+      const sha256=await musicFreeSha256Base64(bytes);
+      if(plugin.sha256&&sha256!==plugin.sha256&&!preferNetwork){
+        throw new Error('SHA-256 校验不匹配');
+      }
+      return {code:new TextDecoder('utf-8',{fatal:true}).decode(bytes),sha256};
     }catch(error){
       failures.push(`${new URL(url).hostname}: ${error.message||'网络错误'}`);
     }
@@ -530,9 +799,27 @@ async function importMusicFreePluginFromLink(value,{quiet=false}={}){
   }
 }
 
-async function installMusicFreePlugin(source,{reloadRuntime=true}={}){
+function updateMusicFreeCatalogHash(plugin,sha256,version=''){
+  const current=MUSICFREE_CATALOG.find(item=>
+    item.id===plugin.catalogId||item.id===plugin.id
+  );
+  if(!current)return;
+  current.sha256=sha256;
+  current.checkedAt=Date.now();
+  current.networkCatalog=true;
+  if(version)current.version=version;
+  saveMusicFreeCatalogCache();
+}
+
+async function installMusicFreePlugin(
+  source,
+  {reloadRuntime=true,targetId='',preferNetwork=Boolean(source.networkCatalog)}={}
+){
+  const id=targetId||source.id;
   const plugin={
     ...source,
+    id,
+    catalogId:source.id!==id?source.id:(source.catalogId||''),
     status:'downloading',
     error:'',
     errorDetails:'',
@@ -542,9 +829,10 @@ async function installMusicFreePlugin(source,{reloadRuntime=true}={}){
   upsertMusicFreeMeta(plugin);
   $('musicfree-import-status').textContent=`正在导入 ${plugin.name}…`;
   try{
-    if(!plugin.sha256)throw new Error('上游未提供 SHA-256，无法验证脚本');
-    const code=await downloadVerifiedMusicFreePlugin(plugin);
-    await writeMusicFreePlugin(plugin.id,code,{...plugin,status:'installed'});
+    const downloaded=await downloadMusicFreeCatalogPlugin(plugin,{preferNetwork});
+    plugin.sha256=downloaded.sha256;
+    updateMusicFreeCatalogHash(plugin,downloaded.sha256);
+    await writeMusicFreePlugin(plugin.id,downloaded.code,{...plugin,status:'installed'});
     upsertMusicFreeMeta({...plugin,status:'installed',error:'',searchError:'',searchErrorAt:0});
     if(!reloadRuntime)return;
     const loadedProviders=await ensureMusicFreeWorker();
@@ -565,6 +853,9 @@ async function installMusicFreePlugin(source,{reloadRuntime=true}={}){
         capabilities:loadedProvider.capabilities||plugin.capabilities,
         status:'installed'
       });
+      updateMusicFreeCatalogHash(
+        plugin,downloaded.sha256,loadedProvider.version||plugin.version
+      );
     }
     appSettings.musicFreeEnabled=true;
     saveMusicFreeMeta();
@@ -584,9 +875,8 @@ async function installMusicFreePlugin(source,{reloadRuntime=true}={}){
 
 async function importSelectedMusicFreePlugins(){
   const catalog=await loadMusicFreeCatalog();
-  const selectedIds=new Set(
-    Array.from(document.querySelectorAll('[data-musicfree-select]:checked')).map(input=>input.value)
-  );
+  captureMusicFreeCatalogSelection();
+  const selectedIds=new Set(musicFreeCatalogSelection||[]);
   const selected=catalog.filter(plugin=>selectedIds.has(plugin.id));
   if(!selected.length){
     $('musicfree-import-status').textContent='请选择至少一个音源';
@@ -632,19 +922,37 @@ async function importSelectedMusicFreePlugins(){
 
 async function updateAllMusicFreePlugins(){
   if(musicFreeCatalogBusy)return;
-  const catalog=await loadMusicFreeCatalog();
+  let catalog;
+  let networkUpdate=false;
+  let networkError='';
+  $('musicfree-update-all').disabled=true;
+  $('musicfree-import-selected').disabled=true;
+  musicFreeCatalogBusy=true;
+  try{
+    $('musicfree-import-status').textContent='正在联网搜索最新音源目录…';
+    catalog=await loadMusicFreeCatalog({refresh:true});
+    networkUpdate=true;
+  }catch(error){
+    networkError=error.message||'联网更新不可用';
+    catalog=await loadMusicFreeCatalog();
+  }
   const installed=appSettings.musicFreePlugins.filter(plugin=>
     findMusicFreeCatalogEntry(plugin)
   );
   if(!installed.length){
-    $('musicfree-import-status').textContent='尚未导入可更新的音源';
+    musicFreeCatalogBusy=false;
+    $('musicfree-update-all').disabled=false;
+    $('musicfree-import-selected').disabled=false;
+    $('musicfree-import-status').textContent=networkUpdate
+      ?`已联网检查，没有可更新的已导入音源 · ${catalog.length} 个项目可用`
+      :`尚未导入可更新的音源；${networkError}`;
+    renderMusicFreeCatalog(catalog);
     return;
   }
   const button=$('musicfree-update-all');
   const importButton=$('musicfree-import-selected');
   button.disabled=true;
   importButton.disabled=true;
-  musicFreeCatalogBusy=true;
   let updated=0;
   try{
     for(let index=0;index<installed.length;index++){
@@ -652,9 +960,13 @@ async function updateAllMusicFreePlugins(){
       const current=findMusicFreeCatalogEntry(plugin);
       if(!current)continue;
       $('musicfree-import-status').textContent=
-        `正在更新 ${index+1}/${installed.length}：${current.name}`;
+        `${networkUpdate?'联网更新':'使用内置目录更新'} ${index+1}/${installed.length}：${current.name}`;
       try{
-        await installMusicFreePlugin(current,{reloadRuntime:false});
+        await installMusicFreePlugin(current,{
+          reloadRuntime:false,
+          targetId:plugin.id,
+          preferNetwork:networkUpdate
+        });
         updated++;
       }catch(error){
         console.error(`MusicFree update failed (${current.name})`,error);
@@ -666,7 +978,8 @@ async function updateAllMusicFreePlugins(){
     saveMusicFreeMeta();
     showToast(`已更新 ${updated}/${installed.length} 个 MusicFree 音源`);
     $('musicfree-import-status').textContent=
-      `已更新 ${updated}/${installed.length} 个音源 · ${catalog.length} 个项目可用`;
+      `${networkUpdate?'联网':''}已更新 ${updated}/${installed.length} 个音源 · ${catalog.length} 个项目可用`+
+      (musicFreeCatalogRefreshWarning?' · 部分目录源暂不可用':'');
   }catch(error){
     $('musicfree-import-status').textContent=`更新失败：${error.message||error}`;
   }finally{
@@ -700,10 +1013,16 @@ async function retryMusicFreePlugin(id){
       await importMusicFreePluginFromLink(plugin.linkUrl);
       return;
     }
-    musicFreeCatalogPromise=null;
+    let catalog;
+    try{
+      $('musicfree-import-status').textContent=`正在联网检查 ${plugin.name}…`;
+      catalog=await loadMusicFreeCatalog({refresh:true});
+    }catch(error){
+      catalog=await loadMusicFreeCatalog();
+    }
     const refreshed=findMusicFreeCatalogEntry(plugin)||
-      (await loadMusicFreeCatalog()).find(item=>item.id===id);
-    await installMusicFreePlugin(refreshed||plugin);
+      catalog.find(item=>item.id===id||musicFreePluginIdentity(item.name)===musicFreePluginIdentity(plugin.name));
+    await installMusicFreePlugin(refreshed||plugin,{targetId:plugin.id,preferNetwork:true});
   }
   catch(error){console.error(`MusicFree retry failed (${plugin.name})`,error);}
 }
@@ -827,6 +1146,7 @@ async function musicFreeHostRequest(config){
     return await nativeMusicSquare.musicFreeRequest(config);
   }
   const method=String(config.method||'GET').toUpperCase();
+  const requestTimeoutMs=Math.max(1200,Number(config.timeoutMs)||12000);
   const qqJsonpUrl=musicFreeQqJsonpConfig(config,method);
   if(qqJsonpUrl)return await requestMusicFreeJsonp(qqJsonpUrl);
   const requestInit={
@@ -892,7 +1212,7 @@ async function musicFreeHostRequest(config){
       }
     }
   }
-  try{return await readResponse(config.url);}
+  try{return await readResponse(config.url,requestInit,requestTimeoutMs);}
   catch(error){directError=error;}
   if(method!=='GET'){
     throw directError||new Error(

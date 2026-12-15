@@ -160,13 +160,17 @@ function renderMiniSearchList(){
 
 function updatePlaylistInfoLabel(){
   const tab=document.querySelector('.playlist-tab.active')?.dataset.tab||'results';
-  if(tab==='results') dom.playlistInfo.textContent = t('playlistInfoResults');
-  else if(tab==='favorites') dom.playlistInfo.textContent = t('playlistInfoFavorites');
-  else {
-    const pl=state.playlists.find(p=>p.id===state.selectedPlaylistId);
-    const base=t('playlistInfoPlaylist');
-    dom.playlistInfo.textContent = pl? (base+' · '+pl.name) : base;
+  if(dom.playlistInfo){
+    if(tab==='results') dom.playlistInfo.textContent = t('playlistInfoResults');
+    else if(tab==='favorites') dom.playlistInfo.textContent = t('playlistInfoFavorites');
+    else {
+      const pl=state.playlists.find(p=>p.id===state.selectedPlaylistId);
+      const base=t('playlistInfoPlaylist');
+      dom.playlistInfo.textContent = pl? (base+' · '+pl.name) : base;
+    }
   }
+  if(typeof syncPlaylistHeaderSelectWidth==='function')syncPlaylistHeaderSelectWidth();
+  if(typeof saveLibraryViewState==='function')saveLibraryViewState();
 }
 
 function currentLibraryTracks(tab){
@@ -312,15 +316,22 @@ function addPendingTracksToPlaylist(playlistId){
 }
 
 function updatePlaylistTools(activeTab,list){
+  const selectedPlaylist=activeTab==='playlists'&&state.playlists.length>0
+    ?getSelectedPlaylist()
+    :null;
+  const commandVisible=Boolean(selectedPlaylist);
+  if(dom.playlistCommandToolbar)dom.playlistCommandToolbar.hidden=!commandVisible;
+  if(dom.deletePlaylistBtn)dom.deletePlaylistBtn.disabled=!selectedPlaylist;
+  if(dom.addCurrentBtn)dom.addCurrentBtn.disabled=!selectedPlaylist;
   if(!dom.playlistBulkTools)return;
-  const visible=activeTab==='playlists'&&state.playlists.length>0&&list.length>0;
-  dom.playlistBulkTools.hidden=!visible;
-  const expanded=visible&&state.playlistBulkExpanded;
+  const toolsVisible=Boolean(selectedPlaylist)&&(selectedPlaylist.tracks||[]).length>0;
+  dom.playlistBulkTools.hidden=!toolsVisible;
+  const expanded=toolsVisible&&state.playlistBulkExpanded;
   if(dom.playlistBulkActions)dom.playlistBulkActions.hidden=!expanded;
   if(dom.playlistBulkToggle)dom.playlistBulkToggle.setAttribute('aria-expanded',String(expanded));
   dom.playlistSourceBtn.disabled=playlistSourceBusy||playlistDownloadBusy;
   dom.playlistDownloadAllBtn.disabled=playlistDownloadBusy||playlistSourceBusy;
-  if(!visible&&!playlistDownloadBusy)dom.playlistBulkStatus.textContent='';
+  if(!toolsVisible&&!playlistDownloadBusy)dom.playlistBulkStatus.textContent='';
 }
 
 function comparePlaylistTitles(left,right){
@@ -416,6 +427,7 @@ function setPlaylistSourceProgress(message){
 
 function playlistSourceChoices(){
   return [
+    {key:'auto',label:'自动修复音源',dot:'musicfree'},
     {key:'netease',label:'网易云音乐',dot:'netease'},
     {key:'qq',label:'QQ 音乐',dot:'qq'},
     {key:'kuwo',label:'酷我音乐',dot:'kuwo'},
@@ -430,6 +442,7 @@ function renderPlaylistSourceOptions(){
   dom.playlistSourceOptions.replaceChildren();
   if(!playlist)return;
   const tracks=playlist.tracks||[];
+  const onlineTracks=tracks.filter(track=>track.source!=='local');
   playlistSourceChoices().forEach(choice=>{
     const button=document.createElement('button');
     button.type='button';
@@ -441,14 +454,23 @@ function renderPlaylistSourceOptions(){
     const name=document.createElement('strong');
     name.textContent=choice.label;
     const detail=document.createElement('small');
-    const currentCount=tracks.filter(track=>track.source===choice.key).length;
-    detail.textContent=`当前 ${currentCount}/${tracks.length} 首`;
+    const currentCount=choice.key==='auto'
+      ?tracks.filter(track=>track.fallbackSource?.source).length
+      :tracks.filter(track=>track.source===choice.key).length;
+    detail.textContent=choice.key==='auto'
+      ?`已有备用音源 ${currentCount}/${onlineTracks.length} 首`
+      :`当前 ${currentCount}/${tracks.length} 首`;
     copy.append(name,detail);
     button.append(dot,copy);
-    const unavailable=choice.key==='musicfree'&&!installedMusicFreePlugins().length;
+    const unavailable=choice.key==='auto'
+      ?!onlineTracks.length
+      :choice.key==='musicfree'&&!installedMusicFreePlugins().length;
     button.disabled=playlistSourceBusy||!tracks.length||unavailable;
-    if(unavailable)detail.textContent='尚未导入 MusicFree 音源';
-    button.addEventListener('click',()=>void unifySelectedPlaylistSource(choice.key));
+    if(choice.key==='auto'&&!onlineTracks.length)detail.textContent='当前没有在线歌曲';
+    if(unavailable&&choice.key!=='auto')detail.textContent='尚未导入 MusicFree 音源';
+    button.addEventListener('click',()=>choice.key==='auto'
+      ?void repairSelectedPlaylistSources()
+      :void unifySelectedPlaylistSource(choice.key));
     dom.playlistSourceOptions.appendChild(button);
   });
 }
@@ -492,7 +514,7 @@ function findLocalSourceCandidate(track){
     )[0]||null;
 }
 
-async function findTrackOnSource(track,source){
+async function findTrackOnSource(track,source,options={}){
   if(source==='local')return findLocalSourceCandidate(track);
   const previousResults=state.searchResults;
   const previousTrackMap=state.trackMap;
@@ -508,7 +530,8 @@ async function findTrackOnSource(track,source){
     else if(source==='musicfree')await searchMusicFree(query,1,12);
     else return null;
     return state.searchResults
-      .filter(candidate=>candidate.source===source&&sameTrackForSource(track,candidate))
+      .filter(candidate=>candidate.source===source&&sameTrackForSource(track,candidate)&&
+        (typeof options.accept!=='function'||options.accept(candidate)))
       .sort((left,right)=>
         Number(Boolean(right.audioUrl))-Number(Boolean(left.audioUrl))||
         Number(Boolean(right.cover))-Number(Boolean(left.cover))
@@ -522,8 +545,57 @@ async function findTrackOnSource(track,source){
   }
 }
 
+async function repairSelectedPlaylistSources(){
+  if(playlistSourceBusy||state.searchInProgress)return;
+  const playlist=getSelectedPlaylist();
+  if(!playlist)return;
+  const tracks=playlist.tracks||[];
+  const onlineTracks=tracks.filter(track=>track.source!=='local');
+  if(!onlineTracks.length){
+    showToast('当前歌单没有在线歌曲');
+    return;
+  }
+  playlistSourceBusy=true;
+  renderPlaylistSourceOptions();
+  updatePlaylistTools('playlists',tracks);
+  let updated=0;
+  let failed=0;
+  try{
+    for(let index=0;index<tracks.length;index++){
+      const track=tracks[index];
+      if(track.source==='local')continue;
+      setPlaylistSourceProgress(
+        `正在联网刷新 ${index+1}/${tracks.length} · ${track.title||'未知歌曲'}`
+      );
+      try{
+        const recovered=await forceRefreshTrackSource(track,{force:true,reason:'playlist-repair'});
+        if(recovered)updated++;
+        else failed++;
+      }catch(error){
+        console.warn('playlist source repair failed',track,error);
+        failed++;
+      }
+    }
+    saveLibraryToStorage();
+    renderPlaylistOptions();
+    renderPlaylistTree();
+    renderPlaylistList();
+    const summary=`音源修复完成：已刷新 ${updated} 首${failed?`，仍失败 ${failed} 首`:''}`;
+    setPlaylistSourceProgress(summary);
+    showToast(summary);
+  }finally{
+    playlistSourceBusy=false;
+    renderPlaylistSourceOptions();
+    updatePlaylistTools('playlists',tracks);
+  }
+}
+
 async function unifySelectedPlaylistSource(source){
   if(playlistSourceBusy||state.searchInProgress)return;
+  if(source==='auto'){
+    await repairSelectedPlaylistSources();
+    return;
+  }
   const playlist=getSelectedPlaylist();
   if(!playlist)return;
   const choice=playlistSourceChoices().find(item=>item.key===source);
@@ -641,16 +713,13 @@ function renderPlaylistList(options={}){
     if(!list.length && state.searchResults.length){
       list=[...state.searchResults];
     }
-    dom.playlistSelectRow.style.display='none';
   }else if(activeTab==='favorites'){
     const titleQuery=state.playlistSongQuery.trim().toLocaleLowerCase();
     const filtered=titleQuery
       ?state.favorites.filter(track=>String(track.title||'').toLocaleLowerCase().includes(titleQuery))
       :state.favorites.slice();
     list=sortPlaylistDisplayTracks(filtered);
-    dom.playlistSelectRow.style.display='none';
   }else{
-    dom.playlistSelectRow.style.display='flex';
     renderPlaylistOptions();
     if(!state.playlists.length){
       updatePlaylistInfoLabel();

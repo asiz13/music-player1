@@ -1,16 +1,7 @@
 /* Player, lyrics, and touch interaction styles. */
-/* Move the existing gradient distribution only: same stops, same 135deg angle, no overlay or new colors. */
+/* Move the dynamic N-color gradient distribution only; the active stops and angle come from JS. */
 body[data-background="gradient"][data-color-flow="true"]::before {
-  background-image: linear-gradient(
-    var(--gradient-angle),
-    var(--gradient-color-1) 0%,
-    var(--gradient-color-2) 16.667%,
-    var(--gradient-color-3) 33.333%,
-    var(--gradient-color-1) 50%,
-    var(--gradient-color-2) 66.667%,
-    var(--gradient-color-3) 83.333%,
-    var(--gradient-color-1) 100%
-  );
+  background-image: var(--gradient-flow-image, linear-gradient(var(--gradient-angle), var(--gradient-flow-stops)));
   /* A single oversized diagonal gradient avoids vertical tile seams. */
   background-repeat: no-repeat;
   background-size: 200% 200%;
@@ -22,42 +13,10 @@ body[data-background="gradient"][data-color-flow="true"]::before {
   from { background-position: 0% 0%; }
   to { background-position: 100% 100%; }
 }
-body[data-background="solid"]::after {
-  content: "";
-  position: fixed;
-  inset: -24%;
-  z-index: 0;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  background:
-    radial-gradient(circle at 30% 32%, rgba(255, 255, 255, .52) 0, rgba(255, 255, 255, .18) 18%, transparent 34%),
-    radial-gradient(circle at 70% 65%, rgba(18, 18, 24, .3) 0, rgba(18, 18, 24, .1) 22%, transparent 40%),
-    radial-gradient(circle at 48% 82%, rgba(255, 255, 255, .34) 0, rgba(255, 255, 255, .08) 16%, transparent 30%);
-  filter: blur(26px);
-  mix-blend-mode: soft-light;
-  transform: translate3d(-10%, -7%, 0) rotate(-4deg) scale(1.08);
-  transition: opacity .32s ease, visibility .32s ease;
-  will-change: transform, opacity;
-}
-body[data-background="solid"][data-color-flow="true"]::after {
-  opacity: .88;
-  visibility: visible;
-  animation: solid-color-flow 8s ease-in-out infinite alternate;
-}
-@keyframes solid-color-flow {
-  from { transform: translate3d(-12%, -8%, 0) rotate(-5deg) scale(1.06); }
-  to { transform: translate3d(12%, 8%, 0) rotate(12deg) scale(1.18); }
-}
 @media (prefers-reduced-motion: reduce) {
   body[data-background="gradient"][data-color-flow="true"]::before {
     animation: none !important;
     background-position: 0% 0% !important;
-  }
-  body[data-background="solid"][data-color-flow="true"]::after {
-    opacity: .5;
-    animation: none !important;
-    transform: translate3d(0, 0, 0) rotate(0deg) scale(1.08) !important;
   }
 }
 

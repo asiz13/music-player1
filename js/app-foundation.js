@@ -4,14 +4,23 @@ function iconMarkup(name){
   return `<svg class="icon" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
 }
 function t(k){const lang=state.language;return (translations[lang]&&translations[lang][k])||translations.zh[k]||k;}
+function sourceDisplayName(key,track=null){
+  if(key==='musicfree')return track?.fallbackSource?.musicFreeSourceName||track?.musicFreeSourceName||t('sourceMusicFree');
+  if(key==='netease')return t('sourceNetease');
+  if(key==='qq')return t('sourceQQ');
+  if(key==='joox')return t('sourceJoox');
+  if(key==='kuwo')return t('sourceKuwo');
+  if(key==='kugou')return '酷狗音乐';
+  if(key==='local')return t('sourceLocal');
+  return key||'备用音源';
+}
 function sourceLabel(track){
-  if(track?.source==='musicfree')return track.musicFreeSourceName||t('sourceMusicFree');
-  if(track?.playbackSource==='kuwo')return 'QQ 搜索 · 酷我播放';
-  const key=track?.source==='local'?'sourceLocal':
-            track?.source==='netease'?'sourceNetease':
-            track?.source==='qq'?'sourceQQ':
-            track?.source==='joox'?'sourceJoox':'sourceKuwo';
-  return t(key);
+  const primary=sourceDisplayName(track?.source,track);
+  const playback=track?.playbackSource||track?.source;
+  if(track?.source!=='local'&&playback&&playback!==track?.source){
+    return `${primary} / ${sourceDisplayName(playback,track)}`;
+  }
+  return primary;
 }
 function showToast(msg){
   const toast=$('toast'); if(!toast)return;
@@ -206,8 +215,9 @@ function serializeTrack(track){
   const keys=[
     'uid','source','displayIndex','keyword','songid','songMid','qqId','qqSearchKey','qqIndex',
     'jooxIndex','jooxSongId','jooxSongMid','title','artist','album','cover','pageUrl',
-    'quality','qualityLabel','qqQualityText','jooxQualityText','pay','localFileKey','localFileName','localRelativePath','nativeUri','localWebPath','lrcFileKey','pinned',
+    'duration','quality','qualityLabel','qqQualityText','jooxQualityText','pay','localFileKey','localFileName','localOriginalName','localRelativePath','localEncryptedFormat','localUnlockSource','nativeUri','localWebPath','lrcFileKey','pinned',
     'musicFreePluginId','musicFreeSourceName','musicFreeItem','downloadSourceUid','downloadQuality',
+    'playbackSource','playbackSourceLabel','fallbackResolvedAt','kuwoRid','kuwoQualities','kugouHash',
     'ringtoneUri','ringtoneCopyUris',
     'ringtoneStartMs','ringtoneEndMs','ringtoneCreatedAt',
     'playlistAddedAt','downloadedAt','importedAt','favoritedAt'
@@ -216,6 +226,19 @@ function serializeTrack(track){
   keys.forEach(k=>{
     if(track[k]!==undefined && track[k]!==null && track[k]!=='') out[k]=track[k];
   });
+  if(track.fallbackSource&&typeof track.fallbackSource==='object'){
+    const fallbackKeys=[
+      'source','uid','title','artist','album','duration','cover','songid','songMid','qqId','keyword',
+      'displayIndex','kuwoRid','kuwoQualities','musicFreePluginId','musicFreeSourceName','musicFreeItem',
+      'kugouHash','kugouAlbumId','resolvedAt'
+    ];
+    const fallback={};
+    fallbackKeys.forEach(key=>{
+      const value=track.fallbackSource[key];
+      if(value!==undefined&&value!==null&&value!=='')fallback[key]=value;
+    });
+    if(Object.keys(fallback).length)out.fallbackSource=fallback;
+  }
   if(track.source==='local'&&track.lrc)out.lrc=track.lrc;
   out.detailsLoaded=false;
   out.audioUrl=null;
@@ -264,25 +287,67 @@ function rebuildLibraryTrackMap(){
   });
 }
 
+const LIBRARY_VIEW_STORAGE_KEY='pikachu-music-library-view-v1';
+
+function saveLibraryViewState(){
+  try{
+    const tab=document.querySelector('.playlist-tab.active')?.dataset.tab||'results';
+    const playlistId=state.selectedPlaylistId||state.playlists[0]?.id||'';
+    localStorage.setItem(LIBRARY_VIEW_STORAGE_KEY,JSON.stringify({tab,playlistId}));
+  }catch(error){}
+}
+
+function restoreLibraryViewState(){
+  let saved=null;
+  try{saved=JSON.parse(localStorage.getItem(LIBRARY_VIEW_STORAGE_KEY)||'null');}catch(error){}
+  if(!saved||typeof saved!=='object')return;
+  let tab=['results','favorites','playlists'].includes(saved.tab)?saved.tab:'results';
+  const rememberedPlaylist=state.playlists.find(item=>item.id===saved.playlistId)||null;
+  if(rememberedPlaylist)state.selectedPlaylistId=rememberedPlaylist.id;
+  if(tab==='playlists'){
+    const playlist=rememberedPlaylist||state.playlists[0];
+    if(playlist){
+      state.selectedPlaylistId=playlist.id;
+      state.playContext={type:'playlist',index:-1,playlistId:playlist.id};
+    }else{
+      tab='results';
+      state.playContext={type:'results',index:-1,playlistId:null};
+    }
+  }else if(tab==='favorites'){
+    state.playContext={type:'favorites',index:-1,playlistId:null};
+  }else{
+    state.playContext={type:'results',index:-1,playlistId:null};
+  }
+  document.querySelectorAll('.playlist-tab').forEach(el=>{
+    el.classList.toggle('active',el.dataset.tab===tab);
+  });
+  const activeLibrary=tab==='favorites'?'favorites':tab==='results'?'results':'';
+  document.querySelectorAll('[data-library]').forEach(button=>{
+    button.classList.toggle('active',Boolean(activeLibrary)&&button.dataset.library===activeLibrary);
+  });
+}
+
 function loadLibraryFromStorage(){
   try{
     const raw=localStorage.getItem(LIBRARY_STORAGE_KEY);
-    if(!raw) return;
-    const data=JSON.parse(raw);
-    state.favorites=Array.isArray(data.favorites)
-      ? data.favorites.map(deserializeTrack).filter(Boolean)
-      : [];
-    state.playlists=Array.isArray(data.playlists)
-      ? data.playlists.map((pl,idx)=>({
-          id:pl.id || ('pl-cached-'+idx+'-'+Date.now()),
-          name:pl.name || (state.language==='zh'?'未命名歌单':'Untitled Playlist'),
-          tracks:Array.isArray(pl.tracks) ? pl.tracks.map(deserializeTrack).filter(Boolean) : []
-        }))
-      : [];
-    rebuildLibraryTrackMap();
+    if(raw){
+      const data=JSON.parse(raw);
+      state.favorites=Array.isArray(data.favorites)
+        ? data.favorites.map(deserializeTrack).filter(Boolean)
+        : [];
+      state.playlists=Array.isArray(data.playlists)
+        ? data.playlists.map((pl,idx)=>({
+            id:pl.id || ('pl-cached-'+idx+'-'+Date.now()),
+            name:pl.name || (state.language==='zh'?'未命名歌单':'Untitled Playlist'),
+            tracks:Array.isArray(pl.tracks) ? pl.tracks.map(deserializeTrack).filter(Boolean) : []
+          }))
+        : [];
+      rebuildLibraryTrackMap();
+    }
   }catch(e){
     console.warn('load library failed', e);
   }
+  restoreLibraryViewState();
 }
 
 function exportPlaylistData(){

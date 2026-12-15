@@ -125,7 +125,9 @@ public class MusicSquarePlugin extends Plugin {
     public void chooseLocalFiles(PluginCall call) {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.setType("*/*");
-        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "audio/*", "text/plain", "application/x-subrip" });
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
+            "audio/*", "text/plain", "application/x-subrip", "application/octet-stream"
+        });
         intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         intent.addFlags(
             Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -164,7 +166,7 @@ public class MusicSquarePlugin extends Plugin {
             File outputFile = null;
             try {
                 String mime = getContext().getContentResolver().getType(uri);
-                if (mime == null || !mime.startsWith("audio/")) {
+                if ((mime == null || !mime.startsWith("audio/")) && !isEncryptedMusicFile(requestedName)) {
                     throw new java.io.IOException("所选文件不是音频");
                 }
                 File directory = new File(getContext().getFilesDir(), "local-audio");
@@ -571,7 +573,14 @@ public class MusicSquarePlugin extends Plugin {
 
     private boolean isLocalAudioFile(String name, String mime) {
         return (mime != null && mime.startsWith("audio/"))
-            || name.matches("(?i).+\\.(mp3|m4a|flac|wav|ogg|aac|opus|wma)$");
+            || name.matches("(?i).+\\.(mp3|m4a|flac|wav|ogg|aac|opus|wma|aiff)$")
+            || isEncryptedMusicFile(name);
+    }
+
+    private boolean isEncryptedMusicFile(String name) {
+        return name != null && (name.matches(
+            "(?i).+\\.(ncm|mflac|mflac0|mgg|mgg0|mgg1|mggl|mmp4|qmcflac|qmcogg|qmc0|qmc2|qmc3|qmc4|qmc6|qmc8|tkm|bkcmp3|bkcm4a|bkcflac|bkcwav|bkcape|bkcogg|bkcwma|kgm|kgma|vpr|kgg|kwm|666c6163|6d7033|6f6767|6d3461|776176)$"
+        ) || name.matches("(?i).+\\.(?:kgm|kgma|vpr)\\.(?:flac|mp3|m4a|wav|ogg|ape|aiff|aac)$"));
     }
 
     private boolean isLocalLyricFile(String name) {
@@ -593,8 +602,10 @@ public class MusicSquarePlugin extends Plugin {
         if (mime == null) mime = URLConnection.guessContentTypeFromName(name);
         String extension = MimeTypeMap.getFileExtensionFromUrl(name);
         boolean lyric = "lrc".equalsIgnoreCase(extension) || "txt".equalsIgnoreCase(extension);
+        boolean encrypted = isEncryptedMusicFile(name);
         boolean audio = (mime != null && mime.startsWith("audio/"))
-            || name.matches("(?i).+\\.(mp3|m4a|flac|wav|ogg|aac|opus|wma)$");
+            || name.matches("(?i).+\\.(mp3|m4a|flac|wav|ogg|aac|opus|wma|aiff)$")
+            || encrypted;
         if (!audio && !lyric) return;
 
         JSObject item = new JSObject();
@@ -602,8 +613,9 @@ public class MusicSquarePlugin extends Plugin {
         item.put("uri", uri.toString());
         item.put("mime", mime == null ? "" : mime);
         item.put("kind", lyric ? "lyrics" : "audio");
+        if (encrypted) item.put("encrypted", true);
         if (relativePath != null) item.put("relativePath", relativePath);
-        if (audio) {
+        if (audio && !encrypted) {
             MediaMetadataRetriever retriever = new MediaMetadataRetriever();
             try {
                 retriever.setDataSource(getContext(), uri);
@@ -623,7 +635,7 @@ public class MusicSquarePlugin extends Plugin {
                 } catch (Exception ignored) {
                 }
             }
-        } else {
+        } else if (!audio) {
             try (InputStream input = getContext().getContentResolver().openInputStream(uri)) {
                 if (input != null) {
                     ByteArrayOutputStream bytesOutput = new ByteArrayOutputStream();

@@ -166,7 +166,9 @@ function findCrossSourceTrack(track,retryState){
 async function recoverPlaybackFailure(track,requestId,retryState,error){
   if(requestId!==state.playRequestId||!retryState||retryState.recovering)return;
   retryState.recovering=true;
-  retryState.failedSourceKeys.add(musicFreeSourceKey(track));
+  retryState.failedSourceKeys.add(
+    typeof recoverySourceKey==='function'?recoverySourceKey(track):musicFreeSourceKey(track)
+  );
   state.isPlaying=false;
   document.body.dataset.playing='false';
   dom.playBtn.innerHTML=iconMarkup('play');
@@ -182,10 +184,27 @@ async function recoverPlaybackFailure(track,requestId,retryState,error){
     await playTrack(candidate,{type:'results',index,playlistId:null},retryState);
     return;
   }
+  const recoveryAttempts=Number(retryState.sourceRecoveryAttempts)||0;
+  if(recoveryAttempts<5&&typeof forceRefreshTrackSource==='function'){
+    retryState.sourceRecoveryAttempts=recoveryAttempts+1;
+    showToast('当前音源已失效，正在联网寻找可播放音源…');
+    const recovered=await forceRefreshTrackSource(track,{
+      force:true,
+      reason:'playback-failure',
+      retryState
+    });
+    if(requestId!==state.playRequestId)return;
+    if(recovered){
+      retryState.recovering=false;
+      showToast(`已找到备用音源：${recoverySourceName(recovered.source,recovered)}`);
+      await playTrack(track,state.playContext,retryState);
+      return;
+    }
+  }
   console.warn('playback failed; no untried matching source',error);
   showToast(retryState.attemptedTrackIds.size>1
     ?'播放失败，已尝试其他同名来源'
-    :'播放失败，未找到其他匹配音源');
+    :'播放失败，所有公开备用音源均不可用');
 }
 
 function renderQualitySelect(track){
@@ -306,11 +325,14 @@ async function switchTrackQuality(index){
       track.audioPlaybackUrl=loaded.url;
     }
     applyKuwoActualQuality(option,selected.resolved);
+    option.url=nextUrl;
+    option.headers={...nextHeaders};
     track.audioUrl=nextUrl;
     track.audioHeaders=nextHeaders;
     track.quality=option.tag||null;
     track.qualityLabel=option.label||'默认';
     renderQualitySelect(track);
+    cachePlaybackResolution(track);
   }catch(error){
     console.error('quality switch failed',error);
     track.audioUrl=previousUrl;
@@ -337,6 +359,47 @@ async function switchTrackQuality(index){
     }
     renderQualitySelect(track);
     showToast('音质切换失败，已恢复原音源');
+  }
+}
+
+async function upgradeTrackDetailsInBackground(track,requestId,applyUI){
+  if(!track||requestId!==state.playRequestId)return;
+  try{
+    if(track.fastPlaybackDetails){
+      await ensureTrackDetails(track,true,{upgradeFast:true,skipLyrics:true});
+      if(requestId!==state.playRequestId)return;
+      applyUI?.();
+    }
+    if(!track.lrc&&requestId===state.playRequestId){
+      await fetchTrackLyrics(track,true);
+      if(requestId!==state.playRequestId)return;
+      if(track.lrc){
+        state.lyricLines=parseLRC(track.lrc);
+        renderLyrics();
+      }
+    }
+    cachePlaybackResolution(track);
+  }catch(error){
+    console.warn('background track details failed',track?.title,error);
+  }
+}
+
+async function prefetchPlaybackResolutionWindow(requestId,limit=3){
+  if(requestId!==state.playRequestId||state.nativePlayback)return;
+  const list=getActiveList();
+  if(!list.length)return;
+  const currentIndex=Math.max(0,list.findIndex(track=>track.uid===state.currentTrack?.uid));
+  const ordered=[...list.slice(currentIndex+1),...list.slice(0,currentIndex+1)];
+  let resolved=0;
+  for(const track of ordered){
+    if(resolved>=limit||requestId!==state.playRequestId||state.nativePlayback)break;
+    if(!track||track.source==='local'||(track.detailsLoaded&&track.audioUrl))continue;
+    try{
+      await ensureTrackDetails(track,true,{fastPlayback:true,skipLyrics:true});
+      resolved++;
+    }catch(error){
+      console.warn('playback prefetch failed',track?.title,error);
+    }
   }
 }
 
@@ -397,7 +460,7 @@ async function playTrack(track,context,retryState=null){
   updateMainFavButton();
 
   try{
-    await ensureTrackDetails(track);
+    await ensureTrackDetails(track,false,{fastPlayback:true,skipLyrics:true});
     if(requestId!==state.playRequestId)return;
     applyUI();
     state.lyricLines = track.lrc ? parseLRC(track.lrc) : [];
@@ -446,8 +509,12 @@ async function playTrack(track,context,retryState=null){
     updatePlayerStageUI();
     syncNativePlayback();
     ensureLyricSyncTicker();
-    syncNativePlayback();
-    if(state.nativePlayback)void syncNativePlaybackQueue(requestId);
+    if(state.nativePlayback){
+      window.setTimeout(()=>void syncNativePlaybackQueue(requestId),1600);
+    }else{
+      window.setTimeout(()=>void prefetchPlaybackResolutionWindow(requestId),2400);
+    }
+    window.setTimeout(()=>void upgradeTrackDetailsInBackground(track,requestId,applyUI),1800);
   }catch(e){
     if(requestId!==state.playRequestId)return;
     state.nativePlayback=false;
@@ -529,12 +596,12 @@ async function syncNativePlaybackQueue(requestId){
   };
   for(let offset=0;offset<ordered.length;){
     if(requestId!==state.playRequestId)return;
-    const batchSize=publishedFirstBatch?24:16;
+    const batchSize=publishedFirstBatch?24:6;
     const batch=ordered.slice(offset,offset+batchSize);
     offset+=batchSize;
     const resolved=await Promise.all(batch.map(async track=>{
       try{
-        await ensureTrackDetails(track,true);
+        await ensureTrackDetails(track,true,{fastPlayback:true,skipLyrics:true});
       }catch(error){
         console.warn('native queue track unavailable',track?.title,error);
       }

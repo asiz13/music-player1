@@ -885,6 +885,7 @@ function openTrackActions(track){
   $('sheet-track-title').textContent=[track.title,track.artist].filter(Boolean).join(' · ');
   $('sheet-ringtone').hidden=!(track.source==='local'&&track.nativeUri&&
     typeof nativeMusicSquare?.setAsRingtone==='function');
+  $('sheet-refresh-source').hidden=track.source==='local';
   $('sheet-remove').querySelector('span').textContent=track.source==='local'
     ?'删除本地歌曲'
     :'从当前歌单删除';
@@ -957,6 +958,38 @@ function closeTrackActions(){
   activeMenuTrack=null;
 }
 
+function syncPlaylistHeaderSelectWidth(){
+  const select=dom.playlistHeaderSelect||$('playlist-header-select');
+  if(!select)return;
+  const option=select.options[select.selectedIndex];
+  const label=(option?.textContent||'').trim()||'选择歌单';
+  const style=getComputedStyle(select);
+  let textWidth=0;
+  try{
+    const canvas=document.createElement('canvas');
+    const context=canvas.getContext('2d');
+    if(context){
+      const fontStyle=style.fontStyle&&style.fontStyle!=='normal'?`${style.fontStyle} `:'';
+      const fontWeight=style.fontWeight||'400';
+      const fontSize=style.fontSize||'15px';
+      const fontFamily=style.fontFamily||'sans-serif';
+      context.font=`${fontStyle}${fontWeight} ${fontSize} ${fontFamily}`;
+      textWidth=context.measureText(label).width;
+    }
+  }catch(error){}
+  if(!textWidth)textWidth=label.length*(parseFloat(style.fontSize)||15)*.9;
+  const titleWrap=select.closest('.panel-title');
+  const toggle=titleWrap?.querySelector('#library-toggle-btn');
+  const chevron=select.parentElement?.querySelector('.playlist-select-chevron');
+  const titleWidth=titleWrap?.clientWidth||0;
+  const toggleWidth=toggle?.getBoundingClientRect().width||0;
+  const chevronWidth=chevron?.getBoundingClientRect().width||14;
+  const gap=10;
+  const available=titleWidth>0?Math.max(54,titleWidth-toggleWidth-chevronWidth-gap):Infinity;
+  const width=Math.min(Math.ceil(textWidth)+4,available);
+  select.style.width=`${width}px`;
+}
+
 function renderPlaylistOptions(){
   if(!dom.playlistHeaderSelect) return;
   const currentPlaylist=state.playlists.some(pl=>pl.id===state.selectedPlaylistId)
@@ -967,11 +1000,13 @@ function renderPlaylistOptions(){
   if(currentPlaylist)state.selectedPlaylistId=currentPlaylist;
   const select=dom.playlistHeaderSelect;
   select.innerHTML='';
+  const activeTab=document.querySelector('.playlist-tab.active')?.dataset.tab||
+    (state.playContext.type==='favorites'?'favorites':state.playContext.type==='playlist'?'playlists':'results');
 
-  const headerPlaceholder=document.createElement('option');
-  headerPlaceholder.value='';
-  headerPlaceholder.textContent=state.language==='zh'?'选择歌单':'Choose playlist';
-  select.appendChild(headerPlaceholder);
+  const resultsOption=document.createElement('option');
+  resultsOption.value='';
+  resultsOption.textContent=state.language==='zh'?'搜索结果列表':'Search results';
+  select.appendChild(resultsOption);
   const favoritesOption=document.createElement('option');
   favoritesOption.value=FAVORITES_PLAYLIST_ID;
   favoritesOption.textContent=state.language==='zh'?'我喜欢的':'Favorites';
@@ -984,11 +1019,11 @@ function renderPlaylistOptions(){
     select.appendChild(opt);
   });
 
-  const activeTab=document.querySelector('.playlist-tab.active')?.dataset.tab;
   select.value=activeTab==='favorites'||state.playContext.type==='favorites'
     ?FAVORITES_PLAYLIST_ID
     :activeTab==='playlists'||state.playContext.type==='playlist'
       ?currentPlaylist:'';
+  syncPlaylistHeaderSelectWidth();
 }
 
 // ===================== 各平台搜索 =====================

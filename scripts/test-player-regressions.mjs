@@ -14,7 +14,7 @@ await mkdir(output, { recursive: true });
 // Expose only fixture setup and native callbacks in the test response.
 const html = (await readFile(resolve(root, 'index.html'), 'utf8')).replace(
   "document.addEventListener('DOMContentLoaded',init);",
-  `window.__playerTest={state,appSettings,dom,renderLyrics,parseLRC,setPlayerStage,syncNativeSettings,applyLyricColors,
+  `window.__MUSIC_SQUARE_TEST_BRIDGE__=true;window.__playerTest={state,appSettings,dom,renderLyrics,parseLRC,setPlayerStage,syncNativeSettings,applyLyricColors,
     onNativePlaybackState,selectLibrary,syncNativePlaybackQueue,
     renderPlaylistList,openPlaylistModal,createPlaylist,setLanguage,musicFreeHostRequest,updateLyricsHighlight,
     openRingtoneRangePicker,closeRingtoneRangePicker,renderRingtoneRangePicker,openTrackActions,openLocalDeleteDialog,
@@ -173,9 +173,16 @@ try {
   assert.match(musicFreeWorkerSource, /\.\/vendor\/crypto-js\.js/);
   assert.match(
     appSource,
-    /const batchSize=publishedFirstBatch\?24:16;/,
-    'Background queue prefetch continues in larger batches after the immediate queue is usable'
+    /const batchSize=publishedFirstBatch\?24:6;/,
+    'Background queue prefetch starts small and expands after the immediate queue is usable'
   );
+  assert.match(appSource, /const PLAYBACK_RESOLUTION_CACHE_LIMIT=160;/,
+    'Resolved playback URLs are cached in memory for fast repeats');
+  assert.match(appSource,
+    /ensureTrackDetails\(track,false,\{fastPlayback:true,skipLyrics:true\}\)/,
+    'Track playback starts with the fast no-lyrics resolver');
+  assert.match(appSource, /upgradeTrackDetailsInBackground/,
+    'Full quality details and lyrics are upgraded after playback starts');
   assert.match(appSource, /请检查网络连接或音源状态/,
     'MusicFree failures expose actionable network and source-state diagnostics');
   assert.doesNotMatch(appSource, /\.slice\(0,\s*40\)/,
@@ -265,6 +272,20 @@ try {
   page.setDefaultNavigationTimeout(20000);
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__playerTest?.dom.volumeSlider && document.body.dataset.materialStyle);
+  const defaultQuality = await page.evaluate(() => {
+    const track = {};
+    setTrackQualityOptions(track, [
+      { url: 'https://media.example.invalid/128.mp3', label: '128K', tag: '128k' },
+      { url: 'https://media.example.invalid/lossless.flac', label: '无损', tag: 'lossless' },
+      { url: 'https://media.example.invalid/320.mp3', label: '320K', tag: '320k' }
+    ]);
+    return {
+      url: track.audioUrl,
+      labels: track.qualityOptions.map(option => option.label)
+    };
+  });
+  assert.equal(defaultQuality.url, 'https://media.example.invalid/lossless.flac');
+  assert.deepEqual(defaultQuality.labels, ['无损', '320K', '128K']);
   const qualityDownload = await page.evaluate(async () => {
     const t = window.__playerTest;
     const track = {
@@ -367,7 +388,9 @@ try {
   }, seed);
   await page.reload();
   await page.waitForFunction(() => document.body.dataset.materialStyle);
-  const mobileBulkToolbar = await page.evaluate(() => {
+  const mobileBulkToolbar = await page.evaluate(async () => {
+    document.querySelector('.layout')?.classList.add('show-library');
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const toolbar = document.getElementById('bulk-selection-toolbar');
     toolbar.hidden = false;
     ['selection-toggle-btn', 'selection-all-btn', 'selection-favorite-btn', 'selection-add-btn']
@@ -379,7 +402,6 @@ try {
     const style = getComputedStyle(toolbar);
     const buttons = ['selection-toggle-btn', 'selection-all-btn', 'selection-favorite-btn', 'selection-add-btn']
       .map(id => document.getElementById(id));
-    const controls = toolbar.querySelector('.playlist-list-controls');
     const buttonRects = buttons.map(button => button.getBoundingClientRect());
     const result = {
       flexWrap: style.flexWrap,
@@ -387,9 +409,16 @@ try {
       buttonsFit: buttons.every(button =>
         button.scrollWidth <= button.clientWidth + 1 &&
         button.scrollHeight <= button.clientHeight + 1),
+      buttonSizes: buttons.map(button => ({
+        id: button.id,
+        scrollWidth: button.scrollWidth,
+        clientWidth: button.clientWidth,
+        scrollHeight: button.scrollHeight,
+        clientHeight: button.clientHeight
+      })),
       buttonHeights: buttonRects.map(rect => rect.height),
-      controlsOnNextRow: controls.getBoundingClientRect().top >=
-        Math.max(...buttonRects.map(rect => rect.bottom))
+      controlsInsideToolbar: Boolean(toolbar.querySelector('.playlist-list-controls')),
+      toolbarInSidebar: document.getElementById('library-command-center')?.contains(toolbar)
     };
     toolbar.hidden = true;
     return result;
@@ -397,10 +426,13 @@ try {
   assert.equal(mobileBulkToolbar.flexWrap, 'wrap');
   assert.equal(mobileBulkToolbar.overflow, 'visible');
   assert.equal(mobileBulkToolbar.buttonsFit, true,
-    'Mobile bulk-selection labels are not clipped by their buttons');
-  assert.ok(mobileBulkToolbar.buttonHeights.every(height => height >= 36));
-  assert.equal(mobileBulkToolbar.controlsOnNextRow, true,
-    'Mobile list tools move below the bulk-selection actions');
+    `Mobile bulk-selection labels are not clipped by their buttons (${JSON.stringify(mobileBulkToolbar.buttonSizes)})`);
+  assert.ok(mobileBulkToolbar.buttonHeights.every(height => height >= 36),
+    `Mobile bulk-selection buttons keep a 36px target (${mobileBulkToolbar.buttonHeights.join(', ')})`);
+  assert.equal(mobileBulkToolbar.controlsInsideToolbar, false,
+    'Playlist list controls no longer crowd the bulk-selection toolbar');
+  assert.equal(mobileBulkToolbar.toolbarInSidebar, true,
+    'Bulk selection lives in the library sidebar');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const activeLyricMotion = await page.evaluate(() => {
     document.body.dataset.view = 'player';
@@ -434,7 +466,15 @@ try {
     const t = window.__playerTest;
     return { ...t.appSettings, actualFont: t.dom.lyricsFontSlider.value, actualMode: t.state.playMode };
   });
-  for (const [key, value] of Object.entries(seed)) assert.deepEqual(restored[key], value, `Restore ${key}`);
+  for (const [key, value] of Object.entries(seed)) {
+    if (key === 'gradientColors') continue;
+    assert.deepEqual(restored[key], value, `Restore ${key}`);
+  }
+  assert.deepEqual(restored.gradientColors.slice(0, seed.gradientColors.length), seed.gradientColors,
+    'Restore the saved active gradient colors');
+  assert.equal(restored.gradientColors.length, 7,
+    'Keep seven editable gradient slots while only the saved count is active');
+  assert.equal(restored.gradientColorCount, seed.gradientColors.length);
   assert.equal(restored.actualFont, '24');
   assert.equal(restored.actualMode, 'shuffle');
   const whiteLyricSeed = {
@@ -724,9 +764,41 @@ try {
   assert.equal(renamed.saved.name, '已保存的新名称');
   await page.locator('.playlist-tree-row[data-playlist-id="__favorites__"]').click();
   assert.equal(await page.locator('#playlist-header-select').inputValue(), '__favorites__');
-  await page.locator('#playlist-select-toggle').click();
   await page.locator('#playlist-header-select').selectOption('playlist-test');
   assert.equal(await page.locator('#playlist-header-select').inputValue(), 'playlist-test');
+  const sidebarPlaylist = await page.evaluate(() => {
+    const select = document.getElementById('playlist-header-select');
+    const wrap = select.closest('.playlist-title-select-wrap');
+    const chevron = wrap?.querySelector('.playlist-select-chevron');
+    const center = document.getElementById('library-command-center');
+    const toolbar = document.getElementById('playlist-command-toolbar');
+    const selectRect = select.getBoundingClientRect();
+    const chevronRect = chevron.getBoundingClientRect();
+    return {
+      toolbarVisible: !toolbar.hidden && toolbar.getBoundingClientRect().width > 0,
+      toolbarInSidebar: center.contains(toolbar),
+      buttonsInSidebar: ['add-current-btn', 'delete-playlist-btn', 'playlist-bulk-toggle']
+        .every(id => center.contains(document.getElementById(id))),
+      oldSelectRow: Boolean(document.getElementById('playlist-select-row')),
+      activeRow: document.querySelector('.playlist-tree-row.active')?.dataset.playlistId || '',
+      selectWidth: selectRect.width,
+      chevronGap: chevronRect.x - selectRect.right,
+      selectedLabel: select.options[select.selectedIndex]?.textContent || ''
+    };
+  });
+  assert.equal(sidebarPlaylist.toolbarVisible, true,
+    'Playlist commands follow the selected playlist in the sidebar');
+  assert.equal(sidebarPlaylist.toolbarInSidebar, true);
+  assert.equal(sidebarPlaylist.buttonsInSidebar, true,
+    '+ / delete / playlist tools live beside multi-select in the sidebar');
+  assert.equal(sidebarPlaylist.oldSelectRow, false);
+  assert.equal(sidebarPlaylist.activeRow, 'playlist-test',
+    'Selecting a playlist from the header keeps its tree button active');
+  assert.equal(sidebarPlaylist.selectedLabel, '已保存的新名称');
+  assert.ok(sidebarPlaylist.selectWidth < 220,
+    `Header select fits the playlist name instead of stretching wide (${sidebarPlaylist.selectWidth}px)`);
+  assert.ok(sidebarPlaylist.chevronGap >= 0 && sidebarPlaylist.chevronGap <= 8,
+    `Header chevron sits beside the playlist name (${sidebarPlaylist.chevronGap}px)`);
   console.log('PASS single playlist picker, favorites tree entry, and persistent rename');
 
   const playlistSourceAndTime = await page.evaluate(async () => {
@@ -908,6 +980,15 @@ try {
   await page.locator('#playlist-song-search-input').fill('');
   console.log('PASS favorite songs can be searched and filtered in place');
 
+  await page.evaluate(() => {
+    if (!document.querySelector('.layout').classList.contains('show-library')) {
+      document.getElementById('library-toggle-btn').click();
+    }
+  });
+  await page.waitForFunction(() => document.querySelector('.layout').classList.contains('show-library'));
+  await page.locator('#library-import-toggle').click();
+  assert.equal(await page.locator('#library-import-actions').isVisible(), true,
+    'Playlist import actions expand from the sidebar');
   await page.locator('#import-netease-btn').click();
   assert.equal(await page.locator('#playlist-import-modal').isVisible(), true);
   assert.equal(await page.locator('#playlist-import-title').textContent(), '导入网易云歌单');
@@ -929,7 +1010,29 @@ try {
   assert.ok(fontAt32 > fontAt24 * 1.3, 'Settings text scales globally');
   const bg = page.locator('#image-bg-target-row');
   assert.ok((await bg.boundingBox()).y < (await page.locator('.background-mode').boundingBox()).y);
-  assert.equal(await page.locator('[data-bg-mode="solid"]').count(), 0);
+  assert.equal(await page.locator('[data-bg-mode="solid"]').count(), 0,
+    'Solid background is now a 1-color gradient option instead of a separate mode');
+  assert.equal(await page.locator('#solid-bg-row').count(), 0,
+    'The separate solid-color row is removed');
+  const colorCountOptions = await page.locator('#gradient-color-count option')
+    .evaluateAll(options => options.map(option => option.value));
+  assert.deepEqual(colorCountOptions, ['1', '2', '3', '4', '5', '6', '7']);
+  await page.locator('#gradient-color-count').selectOption('1');
+  await page.waitForTimeout(400);
+  const oneColorBackground = await page.evaluate(() => ({
+    count: appSettings.gradientColorCount,
+    color: appSettings.gradientColors[0],
+    background: document.body.style.getPropertyValue('--gradient-bg').trim(),
+    image: getComputedStyle(document.body, '::before').backgroundImage,
+    directionHidden: document.getElementById('gradient-direction-control').hidden
+  }));
+  assert.equal(oneColorBackground.count, 1);
+  assert.equal(oneColorBackground.background, oneColorBackground.color,
+    '1-color mode renders the selected color as a flat background');
+  assert.equal(oneColorBackground.image, 'none');
+  assert.equal(oneColorBackground.directionHidden, true,
+    'Gradient direction is hidden when only one color is active');
+  await page.locator('#gradient-color-count').selectOption('3');
   await page.locator('#setting-system-font').check();
   await page.evaluate(() => { document.body.dataset.rainEffect = 'false'; });
   await page.locator('#setting-rain-effect').scrollIntoViewIfNeeded();

@@ -1,6 +1,6 @@
 {
   "name": "six-days-music",
-  "version": "1.4.5",
+  "version": "1.4.6",
   "private": true,
   "description": "六日 - MusicFree 音源驱动的搜索、歌单与音乐播放器",
   "main": "electron/main.cjs",
@@ -21,6 +21,13 @@
     "pages:build": "node scripts/build-pages.mjs",
     "test:web-branding": "node scripts/test-web-branding.mjs",
     "test:player": "node scripts/test-player-regressions.mjs",
+    "test:playlist-import": "node scripts/test-playlist-import.mjs",
+    "test:local-unlock": "node scripts/test-local-unlock.mjs",
+    "test:playlist-sidebar": "node scripts/test-playlist-sidebar.mjs",
+    "test:memory-layout": "node scripts/test-memory-layout.mjs",
+    "test:theme-colors": "node scripts/test-theme-colors.mjs",
+    "test:source-recovery": "node scripts/test-source-recovery.mjs",
+    "test:source-playback": "node scripts/test-source-playback.mjs",
     "test:musicfree": "node scripts/test-musicfree-runtime.mjs",
     "test:musicfree-ui": "node scripts/test-musicfree-ui.mjs",
     "test:media": "node scripts/test-media-proxy.mjs",
@@ -72,6 +79,7 @@
       "drop4.png",
       "drop5.png",
       "drop6.png",
+      "THIRD_PARTY_NOTICES.md",
       "package.json"
     ],
     "win": {

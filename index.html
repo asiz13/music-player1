@@ -11,6 +11,8 @@
   <link rel="stylesheet" href="./css/app-material.css" />
   <link rel="stylesheet" href="./css/app-player.css" />
   <link rel="stylesheet" href="./css/app-refinements.css" />
+  <link rel="stylesheet" href="./css/app-workspace.css" />
+  <link rel="stylesheet" href="./css/app-playlist-workspace.css" />
 </head>
 <body data-view="home" data-layout-mode="full" data-playing="false" data-player-controls="expanded" data-waveform-broken="false" data-rain-effect="false">
   <svg class="icon-defs" aria-hidden="true" focusable="false">
@@ -26,6 +28,9 @@
     <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4"/><path d="M5 16v4h14v-4"/></symbol>
     <symbol id="i-netease-cloud" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="M6.8 13.8a2 2 0 0 1 .5-3.9 3.3 3.3 0 0 1 6.3-.8 2.8 2.8 0 0 1 3.4 2.7 2.3 2.3 0 0 1-.6 4.5H8.1" fill="none" stroke="#fff" stroke-width="1.5"/><path d="M12 15V9l4-.8v5.1" fill="none" stroke="#fff" stroke-width="1.4"/><circle cx="10.8" cy="15" r="1.1" fill="#fff" stroke="none"/><circle cx="15" cy="13.3" r="1.1" fill="#fff" stroke="none"/></symbol>
     <symbol id="i-qq-music" viewBox="0 0 24 24"><path d="M8 18V6l11-2v11" fill="none"/><path d="M8 9.2 19 7.2" fill="none"/><ellipse cx="5.8" cy="18.3" rx="3" ry="2.1" fill="currentColor" stroke="none"/><ellipse cx="16.2" cy="16.1" rx="3" ry="2.1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-kuwo-music" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="M9 7.2v9.6M9 12l5.2-4.8M9 12l5.4 4.9"/></symbol>
+    <symbol id="i-joox-music" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M10.5 16.5V8l5.5-1.2v8.2"/><circle cx="8.8" cy="16.6" r="1.7" fill="currentColor" stroke="none"/><circle cx="14.3" cy="15.2" r="1.7" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-musicfree" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0z"/><path d="M12 16v5"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m19 14 .1.1 1.3 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.6.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.6-.9L9 17.6l-1.4-2.4L9 14a7 7 0 0 1 0-1.9l-1.4-1.1L9 8.6l1.7.7a8 8 0 0 1 1.6-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.6.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.9Z" transform="translate(-1 -1)"/></symbol>
     <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7"/><path d="M5.5 9v11h13V9M9 20v-6h6v6"/></symbol>
@@ -115,16 +120,69 @@
           <button id="profile-settings-btn" class="profile-settings-button" type="button" title="设置" aria-label="设置"><svg class="icon"><use href="#i-settings"></use></svg></button>
           <button id="layout-toggle" class="layout-toggle" type="button" title="展开个人主页侧栏" aria-expanded="false"><svg class="icon"><use href="#i-chevron"></use></svg><span>展开</span></button>
         </div>
-        <div class="import-actions">
-          <button id="import-netease-btn" class="import-button" type="button" title="导入网易云歌单">
-            <span class="import-icon"><svg class="icon"><use href="#i-netease-cloud"></use></svg></span><span class="import-label">网易云歌单</span>
-          </button>
-          <button id="import-qq-btn" class="import-button" type="button" title="导入 QQ 音乐歌单">
-            <span class="import-icon"><svg class="icon"><use href="#i-qq-music"></use></svg></span><span class="import-label">QQ 音乐歌单</span>
-          </button>
-          <button id="import-local-btn" class="import-button" type="button" title="导入本地歌曲">
-            <span class="import-icon"><svg class="icon"><use href="#i-folder"></use></svg></span><span class="import-label">本地音乐</span>
-          </button>
+        <div id="library-command-center" class="library-command-center">
+          <div class="bulk-selection-toolbar" id="bulk-selection-toolbar" hidden>
+            <button id="selection-toggle-btn" class="btn btn-ghost" type="button"><svg class="icon"><use href="#i-check"></use></svg><span>多选</span></button>
+            <button id="selection-all-btn" class="btn btn-ghost" type="button" hidden><svg class="icon"><use href="#i-check-all"></use></svg><span>全选</span></button>
+            <button id="selection-favorite-btn" class="btn btn-ghost" type="button" hidden>收藏所选</button>
+            <button id="selection-add-btn" class="btn btn-ghost" type="button" hidden>加入歌单</button>
+            <button id="selection-remove-btn" class="btn btn-ghost" type="button" hidden>移除</button>
+            <span id="selection-count" class="selection-count" hidden>已选 0</span>
+          </div>
+          <div id="playlist-command-toolbar" class="playlist-command-toolbar" hidden>
+            <div class="playlist-command-primary">
+              <button id="add-current-btn" class="btn btn-secondary btn-icon ripple-target" type="button" title="把当前歌曲加入歌单" aria-label="把当前歌曲加入歌单">＋</button>
+              <button id="delete-playlist-btn" class="btn btn-ghost ripple-target" type="button" data-i18n="deletePlaylist">删除歌单</button>
+              <div id="playlist-bulk-tools" class="playlist-bulk-tools" hidden>
+                <button id="playlist-bulk-toggle" class="playlist-bulk-toggle ripple-target" type="button" aria-expanded="false" aria-controls="playlist-bulk-actions">
+                  <svg class="icon"><use href="#i-chevron"></use></svg><span>歌单工具</span>
+                </button>
+              </div>
+            </div>
+            <div id="playlist-bulk-actions" class="playlist-bulk-actions" hidden>
+              <button id="playlist-source-btn" class="btn btn-ghost ripple-target" type="button" title="把歌单内歌曲统一匹配到指定来源">
+                <svg class="icon"><use href="#i-refresh"></use></svg><span>统一来源</span>
+              </button>
+              <button id="playlist-download-all-btn" class="btn btn-ghost ripple-target" type="button" title="下载当前歌单内的在线歌曲">
+                <svg class="icon"><use href="#i-download"></use></svg><span>全部下载</span>
+              </button>
+              <span id="playlist-bulk-status" class="playlist-bulk-status" role="status" aria-live="polite"></span>
+            </div>
+          </div>
+          <div class="library-command-actions">
+            <button id="library-import-toggle" class="library-import-toggle" type="button" aria-expanded="false" aria-controls="library-import-actions">
+              <svg class="icon"><use href="#i-import"></use></svg><span>导入歌曲与歌单</span>
+            </button>
+            <span class="library-command-hint">列表内点歌曲逐首播放，多选后批量处理</span>
+          </div>
+          <div id="library-import-actions" class="library-import-actions" hidden>
+            <div class="import-actions">
+              <button id="import-netease-btn" class="import-button" type="button" title="导入网易云歌单">
+                <span class="import-icon"><svg class="icon"><use href="#i-netease-cloud"></use></svg></span><span class="import-label">网易云歌单</span>
+              </button>
+              <button id="import-qq-btn" class="import-button" type="button" title="导入 QQ 音乐歌单">
+                <span class="import-icon"><svg class="icon"><use href="#i-qq-music"></use></svg></span><span class="import-label">QQ 音乐歌单</span>
+              </button>
+              <button id="import-kuwo-btn" class="import-button" type="button" title="导入酷我音乐歌单">
+                <span class="import-icon"><svg class="icon"><use href="#i-kuwo-music"></use></svg></span><span class="import-label">酷我歌单</span>
+              </button>
+              <button id="import-joox-btn" class="import-button" type="button" title="导入 JOOX 歌单">
+                <span class="import-icon"><svg class="icon"><use href="#i-joox-music"></use></svg></span><span class="import-label">JOOX 歌单</span>
+              </button>
+              <button id="import-musicfree-btn" class="import-button" type="button" title="从 MusicFree 音源导入歌单">
+                <span class="import-icon"><svg class="icon"><use href="#i-musicfree"></use></svg></span><span class="import-label">MusicFree 歌单</span>
+              </button>
+              <button id="import-local-btn" class="import-button" type="button" title="导入本地歌曲">
+                <span class="import-icon"><svg class="icon"><use href="#i-folder"></use></svg></span><span class="import-label">本地音乐</span>
+              </button>
+              <button id="import-local-folder-btn" class="import-button" type="button" title="扫描本地音乐文件夹并自动匹配同名歌词">
+                <span class="import-icon"><svg class="icon"><use href="#i-folder"></use></svg></span><span class="import-label">扫描音乐文件夹</span>
+              </button>
+              <button id="import-lyrics-btn" class="import-button" type="button" title="导入本地歌词">
+                <span class="import-icon"><svg class="icon"><use href="#i-import"></use></svg></span><span class="import-label">歌词 LRC</span>
+              </button>
+            </div>
+          </div>
         </div>
         <div class="material-style-control" role="group" aria-label="组件样式">
           <span>组件样式</span>
@@ -133,16 +191,8 @@
             <button class="material-style-button" type="button" data-material-style="glass" aria-pressed="true">毛玻璃</button>
           </div>
         </div>
-        <div class="import-secondary-actions">
-          <button id="import-local-folder-btn" class="import-button" type="button" title="扫描本地音乐文件夹并自动匹配同名歌词">
-            <span class="import-icon"><svg class="icon"><use href="#i-folder"></use></svg></span><span class="import-label">扫描音乐文件夹</span>
-          </button>
-          <button id="import-lyrics-btn" class="import-button" type="button" title="导入本地歌词">
-            <span class="import-icon"><svg class="icon"><use href="#i-import"></use></svg></span><span class="import-label">歌词 LRC</span>
-          </button>
-        </div>
-        <input id="local-audio-input" type="file" accept="audio/*,.mp3,.m4a,.flac,.wav,.ogg,.aac,.opus,.wma,.lrc,.txt,text/plain" multiple hidden />
-        <input id="local-folder-input" type="file" accept="audio/*,.mp3,.m4a,.flac,.wav,.ogg,.aac,.opus,.wma,.lrc,.txt,text/plain" webkitdirectory directory multiple hidden />
+        <input id="local-audio-input" type="file" accept="audio/*,.mp3,.m4a,.flac,.wav,.ogg,.aac,.opus,.wma,.aiff,.ncm,.mflac,.mflac0,.mgg,.mgg0,.mgg1,.mggl,.mmp4,.qmcflac,.qmcogg,.qmc0,.qmc2,.qmc3,.qmc4,.qmc6,.qmc8,.tkm,.bkcmp3,.bkcm4a,.bkcflac,.bkcwav,.bkcape,.bkcogg,.bkcwma,.kgm,.kgma,.vpr,.kgm.flac,.vpr.flac,.kgg,.kwm,.lrc,.txt,text/plain" multiple hidden />
+        <input id="local-folder-input" type="file" accept="audio/*,.mp3,.m4a,.flac,.wav,.ogg,.aac,.opus,.wma,.aiff,.ncm,.mflac,.mflac0,.mgg,.mgg0,.mgg1,.mggl,.mmp4,.qmcflac,.qmcogg,.qmc0,.qmc2,.qmc3,.qmc4,.qmc6,.qmc8,.tkm,.bkcmp3,.bkcm4a,.bkcflac,.bkcwav,.bkcape,.bkcogg,.bkcwma,.kgm,.kgma,.vpr,.kgm.flac,.vpr.flac,.kgg,.kwm,.lrc,.txt,text/plain" webkitdirectory directory multiple hidden />
         <input id="local-lyrics-input" type="file" accept=".lrc,text/plain" multiple hidden />
         <div class="library-heading">
           <span>曲库</span>
@@ -279,6 +329,14 @@
               <button id="lyrics-jump-btn" class="lyrics-jump-btn" type="button" disabled>确定定位</button>
             </div>
           </div>
+          <aside id="memory-gallery" class="memory-gallery" aria-label="回忆照片轮播" hidden>
+            <div id="memory-gallery-stage" class="memory-gallery-stage"></div>
+            <div class="memory-gallery-caption">
+              <strong id="memory-gallery-title">回忆模式</strong>
+              <span id="memory-gallery-subtitle">选择照片后会在这里轮播</span>
+            </div>
+            <div id="memory-gallery-dots" class="memory-gallery-dots" aria-hidden="true"></div>
+          </aside>
         </div>
 
         <div class="player-controls">
@@ -307,16 +365,23 @@
             </div>
           </div>
         </div>
-        <audio id="audio" preload="metadata"></audio>
+        <audio id="audio" preload="auto"></audio>
       </section>
 
       <!-- 右：播放列表 -->
       <section class="panel playlist-panel ripple-target">
         <div class="playlist-stack-layers" aria-hidden="true"></div>
         <div class="panel-header">
-          <div class="panel-title"><button id="library-toggle-btn" class="icon-button library-title-toggle" type="button" title="展开个人主页侧栏" aria-label="展开个人主页侧栏" aria-pressed="false" aria-expanded="false"><svg class="icon"><use href="#i-folder"></use></svg></button><span id="playlist-info">搜索结果</span></div>
+          <div class="panel-title">
+            <button id="library-toggle-btn" class="icon-button library-title-toggle" type="button" title="展开个人主页侧栏" aria-label="展开个人主页侧栏" aria-pressed="false" aria-expanded="false"><svg class="icon"><use href="#i-folder"></use></svg></button>
+            <span id="playlist-info" class="visually-hidden">搜索结果列表</span>
+            <span class="playlist-title-select-wrap">
+              <select id="playlist-header-select" class="playlist-title-select" aria-label="直接选择歌单"></select>
+              <svg class="icon playlist-select-chevron" aria-hidden="true"><use href="#i-chevron"></use></svg>
+            </span>
+          </div>
           <div class="playlist-header-actions">
-            <button id="playlist-select-toggle" class="icon-button" type="button" title="选择歌单" aria-label="选择歌单" aria-expanded="false"><svg class="icon"><use href="#i-playlist"></use></svg></button>
+            <button id="playlist-song-search-btn" class="playlist-list-tool-button" type="button" title="搜索歌名" aria-label="搜索歌名" aria-expanded="false" aria-controls="playlist-song-search-input"><svg class="icon"><use href="#i-search"></use></svg></button>
             <button id="playlist-settings-btn" class="icon-button" type="button" title="设置" aria-label="设置"><svg class="icon"><use href="#i-settings"></use></svg></button>
           </div>
           <div class="playlist-tabs ripple-target">
@@ -329,58 +394,26 @@
         <div class="playlist-main">
           <div class="playlist-bar">
             <div class="playlist-top-row">
-              <span class="playlist-info">正在播放的歌单</span>
               <div class="playmode-row">
                 <button class="playmode-btn active ripple-target" data-mode="list" title="列表循环"><svg class="icon"><use href="#i-repeat"></use></svg></button>
                 <button class="playmode-btn ripple-target" data-mode="single" title="单曲循环"><svg class="icon"><use href="#i-repeat-one"></use></svg></button>
                 <button class="playmode-btn ripple-target" data-mode="shuffle" title="随机播放"><svg class="icon"><use href="#i-shuffle"></use></svg></button>
               </div>
             </div>
-            <div id="playlist-header-picker" class="playlist-header-picker" hidden>
-              <select id="playlist-header-select" aria-label="选择歌单"></select>
-            </div>
-            <div id="playlist-select-row" class="playlist-select-row" style="display:none;">
-              <div class="playlist-select-tools">
-                <button id="add-current-btn" class="btn btn-secondary btn-icon ripple-target" title="把当前歌曲加入歌单">＋</button>
-                <button id="delete-playlist-btn" class="btn btn-ghost ripple-target" data-i18n="deletePlaylist">删除歌单</button>
-              </div>
-              <div id="playlist-bulk-tools" class="playlist-bulk-tools" hidden>
-                <button id="playlist-bulk-toggle" class="playlist-bulk-toggle ripple-target" type="button" aria-expanded="false" aria-controls="playlist-bulk-actions">
-                  <svg class="icon"><use href="#i-chevron"></use></svg><span>歌单工具</span>
-                </button>
-                <div id="playlist-bulk-actions" class="playlist-bulk-actions" hidden>
-                  <button id="playlist-source-btn" class="btn btn-ghost ripple-target" type="button" title="把歌单内歌曲统一匹配到指定来源">
-                    <svg class="icon"><use href="#i-refresh"></use></svg><span>统一来源</span>
-                  </button>
-                  <button id="playlist-download-all-btn" class="btn btn-ghost ripple-target" type="button" title="下载当前歌单内的在线歌曲">
-                    <svg class="icon"><use href="#i-download"></use></svg><span>全部下载</span>
-                  </button>
-                  <span id="playlist-bulk-status" class="playlist-bulk-status" role="status" aria-live="polite"></span>
-                </div>
-              </div>
-            </div>
+            <div id="compact-search-host" class="compact-search-host" hidden></div>
           </div>
-          <div class="bulk-selection-toolbar" id="bulk-selection-toolbar" hidden>
-            <button id="selection-toggle-btn" class="btn btn-ghost" type="button"><svg class="icon"><use href="#i-check"></use></svg>多选</button>
-            <button id="selection-all-btn" class="btn btn-ghost" type="button" hidden><svg class="icon"><use href="#i-check-all"></use></svg>全选</button>
-            <button id="selection-favorite-btn" class="btn btn-ghost" type="button" hidden>收藏所选</button>
-            <button id="selection-add-btn" class="btn btn-ghost" type="button" hidden>加入歌单</button>
-            <button id="selection-remove-btn" class="btn btn-ghost" type="button" hidden>移除</button>
-            <span id="selection-count" class="selection-count" hidden>已选 0</span>
-            <div class="playlist-list-controls" aria-label="歌单列表工具">
-              <button id="playlist-song-search-btn" class="playlist-list-tool-button" type="button" title="搜索歌名" aria-label="搜索歌名" aria-expanded="false" aria-controls="playlist-song-search-input"><svg class="icon"><use href="#i-search"></use></svg></button>
-              <label id="playlist-sort-control" class="playlist-sort-control" title="歌曲排序">
-                <svg class="icon"><use href="#i-sort"></use></svg>
-                <select id="playlist-sort-select" aria-label="歌曲排序">
-                  <option value="original">原顺序</option>
-                  <option value="added-desc">加入时间 新到旧</option>
-                  <option value="added-asc">加入时间 旧到新</option>
-                  <option value="title-asc">歌名 A → Z</option>
-                  <option value="title-desc">歌名 Z → A</option>
-                </select>
-              </label>
-              <input id="playlist-song-search-input" class="playlist-song-search-input" type="search" placeholder="搜索歌名" aria-label="快捷搜索歌曲名" autocomplete="off" hidden />
-            </div>
+          <div class="playlist-list-toolbar" aria-label="歌单列表工具">
+            <label id="playlist-sort-control" class="playlist-sort-control" title="歌曲排序">
+              <svg class="icon"><use href="#i-sort"></use></svg>
+              <select id="playlist-sort-select" aria-label="歌曲排序">
+                <option value="original">原顺序</option>
+                <option value="added-desc">加入时间 新到旧</option>
+                <option value="added-asc">加入时间 旧到新</option>
+                <option value="title-asc">歌名 A → Z</option>
+                <option value="title-desc">歌名 Z → A</option>
+              </select>
+            </label>
+            <input id="playlist-song-search-input" class="playlist-song-search-input" type="search" placeholder="搜索歌名" aria-label="快捷搜索歌曲名" autocomplete="off" hidden />
           </div>
           <div id="playlist-search-matches" class="playlist-search-matches"></div>
           <div id="playlist-list" class="playlist-list"></div>
@@ -398,8 +431,9 @@
   <footer id="app-dock">
     <div id="dock-search-slot" class="dock-search-slot"></div>
     <nav class="dock-nav" aria-label="主导航">
-      <button class="dock-nav-button active" type="button" data-view="home"><span class="nav-icon"><svg class="icon"><use href="#i-home"></use></svg></span>主页</button>
-      <button class="dock-nav-button" type="button" data-view="player"><span class="nav-icon"><svg class="icon"><use href="#i-music"></use></svg></span>音乐播放器</button>
+      <button class="dock-nav-button active" type="button" data-view="home" title="主页" aria-label="主页"><span class="nav-icon"><svg class="icon"><use href="#i-home"></use></svg></span><span class="dock-nav-label">主页</span></button>
+      <button id="dock-search-toggle" class="dock-nav-button dock-search-toggle" type="button" title="搜索" aria-label="搜索" aria-expanded="false"><span class="nav-icon"><svg class="icon"><use href="#i-search"></use></svg></span><span class="dock-nav-label">搜索</span></button>
+      <button class="dock-nav-button" type="button" data-view="player" title="音乐播放器" aria-label="音乐播放器"><span class="nav-icon"><svg class="icon"><use href="#i-music"></use></svg></span><span class="dock-nav-label">音乐播放器</span></button>
     </nav>
   </footer>
 
@@ -412,6 +446,7 @@
         <select id="sheet-playlist-target" aria-label="选择歌单"></select>
         <button id="sheet-add" class="sheet-action" type="button" style="width:auto;min-width:82px;justify-content:center;margin:0">加入歌单</button>
       </div>
+      <button id="sheet-refresh-source" class="sheet-action" type="button"><svg class="icon"><use href="#i-refresh"></use></svg><span>强制刷新音源</span></button>
       <button id="sheet-remove" class="sheet-action" type="button"><svg class="icon"><use href="#i-trash"></use></svg><span>从当前歌单删除</span></button>
       <button id="sheet-download" class="sheet-action" type="button"><svg class="icon"><use href="#i-download"></use></svg><span>下载到已选目录</span></button>
       <button id="sheet-ringtone" class="sheet-action" type="button" hidden><svg class="icon"><use href="#i-music"></use></svg><span>设为来电铃声</span></button>
@@ -526,7 +561,7 @@
         </div>
         <button id="playlist-source-close" class="modal-close-btn" type="button" aria-label="关闭"><svg class="icon"><use href="#i-close"></use></svg></button>
       </div>
-      <p class="modal-desc">选择来源后，会按歌曲名与歌手逐首匹配并替换歌单条目。</p>
+      <p class="modal-desc">可逐首自动寻找备用音源，也可把歌单统一替换到指定来源。匹配时会核对歌名、歌手与时长。</p>
       <div id="playlist-source-options" class="playlist-source-list"></div>
       <div id="playlist-source-progress" class="playlist-source-progress" role="status" aria-live="polite"></div>
       <div class="modal-actions">
@@ -607,7 +642,7 @@
             <div class="musicfree-section-controls">
               <select id="musicfree-category-select" class="musicfree-category-select" aria-label="选择音源分类"></select>
               <button id="musicfree-select-all" class="settings-action" type="button">全选当前</button>
-              <button id="musicfree-update-all" class="settings-action" type="button">
+              <button id="musicfree-update-all" class="settings-action" type="button" title="联网检查并更新全部已导入音源">
                 <svg class="icon"><use href="#i-refresh"></use></svg>更新全部
               </button>
             </div>
@@ -639,13 +674,23 @@
         <button id="playlist-import-close" class="modal-close-btn" type="button" aria-label="关闭"><svg class="icon"><use href="#i-close"></use></svg></button>
       </div>
       <p id="playlist-import-desc" class="modal-desc">粘贴歌单分享链接或歌单 ID。</p>
+      <div id="playlist-import-providers" class="playlist-import-providers" role="group" aria-label="选择歌单来源">
+        <button type="button" class="playlist-import-provider" data-import-provider="netease" aria-pressed="true">网易云</button>
+        <button type="button" class="playlist-import-provider" data-import-provider="qq" aria-pressed="false">QQ 音乐</button>
+        <button type="button" class="playlist-import-provider" data-import-provider="kuwo" aria-pressed="false">酷我</button>
+        <button type="button" class="playlist-import-provider" data-import-provider="joox" aria-pressed="false">JOOX</button>
+        <button type="button" class="playlist-import-provider" data-import-provider="musicfree" aria-pressed="false">MusicFree</button>
+      </div>
       <label class="playlist-import-field" for="playlist-import-input">
-        <span>歌单链接或 ID</span>
+        <span id="playlist-import-input-label">歌单链接或 ID</span>
         <input id="playlist-import-input" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://... 或 123456789" />
       </label>
+      <div id="playlist-import-musicfree" class="playlist-import-musicfree" hidden></div>
+      <div id="playlist-import-results" class="playlist-import-results" hidden></div>
       <p id="playlist-import-status" class="playlist-import-status" role="status" aria-live="polite">支持分享链接或纯数字歌单 ID</p>
       <div class="modal-actions">
         <button id="playlist-import-cancel" class="btn btn-ghost" type="button">取消</button>
+        <button id="playlist-import-search" class="btn btn-ghost" type="button">搜索歌单</button>
         <button id="playlist-import-confirm" class="settings-action" type="button"><svg class="icon"><use href="#i-import"></use></svg><span id="playlist-import-confirm-label">导入歌单</span></button>
       </div>
     </div>
@@ -660,6 +705,39 @@
         <button id="settings-close" class="modal-close-btn" type="button" aria-label="关闭"><svg class="icon"><use href="#i-close"></use></svg></button>
       </div>
       <section class="settings-section">
+        <h2 class="settings-section-title">界面模式</h2>
+        <div class="settings-row">
+          <div class="settings-row-main">
+            <div class="settings-row-title">主页简洁模式</div>
+            <div class="settings-row-sub">底栏只保留主页、搜索、播放器三个图标，搜索框在大列表顶部展开</div>
+          </div>
+          <input id="setting-compact-home" class="switch-control" type="checkbox" />
+        </div>
+        <div class="settings-row settings-row-stacked">
+          <div class="settings-row-main">
+            <div class="settings-row-title">播放器视觉模式</div>
+            <div class="settings-row-sub">回忆模式的照片、排版和横屏布局独立保存，不会改动唱碟模式</div>
+          </div>
+          <div class="player-mode-segmented" role="group" aria-label="播放器视觉模式">
+            <button type="button" data-player-mode="vinyl" aria-pressed="true">唱碟模式</button>
+            <button type="button" data-player-mode="memory" aria-pressed="false">回忆模式</button>
+          </div>
+        </div>
+        <div id="memory-mode-settings" class="memory-mode-settings" hidden>
+          <div class="settings-row">
+            <div class="settings-row-main">
+              <div class="settings-row-title">回忆照片</div>
+              <div id="memory-photo-label" class="settings-row-sub">未选择照片时放大当前音乐封面</div>
+            </div>
+            <div class="settings-inline-actions">
+              <button id="memory-photo-btn" class="settings-action" type="button"><svg class="icon"><use href="#i-image"></use></svg>选择照片</button>
+              <button id="memory-photo-clear" class="icon-button" type="button" title="清空回忆照片" aria-label="清空回忆照片"><svg class="icon"><use href="#i-close"></use></svg></button>
+            </div>
+          </div>
+          <input id="memory-photo-input" type="file" accept="image/*,.webp,.avif,.gif" multiple hidden />
+        </div>
+      </section>
+      <section class="settings-section">
         <h2 class="settings-section-title">渐变配色</h2>
         <div class="hue-picker-row">
           <div id="hue-wheel" role="slider" tabindex="0" aria-label="主题色相" aria-valuemin="0" aria-valuemax="359" aria-valuenow="334">
@@ -667,13 +745,38 @@
           </div>
           <div>
             <p class="settings-row-title">低饱和渐变</p>
-            <p class="settings-help">色相环调色；三处底色可分别自由组合。</p>
+            <p class="settings-help">色相环调色；底色可分别自由组合，颜色数量选 1 色即为纯色背景。</p>
           </div>
         </div>
-        <div class="gradient-color-row">
+        <div class="gradient-options-row">
+          <label class="settings-inline-control" for="gradient-color-count">
+            <span>颜色数量</span>
+            <select id="gradient-color-count" aria-label="渐变颜色数量">
+              <option value="1">1 色</option>
+              <option value="2">2 色</option>
+              <option value="3" selected>3 色</option>
+              <option value="4">4 色</option>
+              <option value="5">5 色</option>
+              <option value="6">6 色</option>
+              <option value="7">7 色</option>
+            </select>
+          </label>
+          <label id="gradient-direction-control" class="settings-inline-control" for="gradient-direction-select">
+            <span>渐变方向</span>
+            <select id="gradient-direction-select" aria-label="渐变方向">
+              <option value="diagonal">斜向</option>
+              <option value="vertical">上下</option>
+            </select>
+          </label>
+        </div>
+        <div id="gradient-color-row" class="gradient-color-row">
           <label class="gradient-stop"><span>起始色</span><input id="gradient-color-1" type="color" value="#f2dfe7" aria-label="渐变起始色" /></label>
           <label class="gradient-stop"><span>中间色</span><input id="gradient-color-2" type="color" value="#e1edf5" aria-label="渐变中间色" /></label>
           <label class="gradient-stop"><span>结束色</span><input id="gradient-color-3" type="color" value="#f2e2eb" aria-label="渐变结束色" /></label>
+          <label class="gradient-stop" hidden><span>颜色 4</span><input id="gradient-color-4" type="color" value="#e8e4f3" aria-label="渐变颜色 4" /></label>
+          <label class="gradient-stop" hidden><span>颜色 5</span><input id="gradient-color-5" type="color" value="#dfeef2" aria-label="渐变颜色 5" /></label>
+          <label class="gradient-stop" hidden><span>颜色 6</span><input id="gradient-color-6" type="color" value="#f4e9dc" aria-label="渐变颜色 6" /></label>
+          <label class="gradient-stop" hidden><span>颜色 7</span><input id="gradient-color-7" type="color" value="#e6e9f5" aria-label="渐变颜色 7" /></label>
         </div>
         <div class="settings-inline-actions">
           <button id="gradient-reset-btn" class="settings-action" type="button"><svg class="icon"><use href="#i-refresh"></use></svg>恢复初始色</button>
@@ -851,6 +954,13 @@
           </div>
           <button id="download-location-btn" class="settings-action" type="button"><svg class="icon"><use href="#i-folder"></use></svg>选择目录</button>
         </div>
+        <div class="settings-row" style="flex-direction:column;align-items:stretch;gap:8px;">
+          <div class="settings-row-main">
+            <div class="settings-row-title">QQ 音乐 EKey（可选）</div>
+            <div class="settings-row-sub">用于解密不含内嵌 EKey 的 QMC v2 文件（如安卓 STag / 新版 MusicEx）。EKey 只保存在本机设置中；不填写时，新版 QQ 加密文件无法解密。当前版本不读取本地密钥库，也不尝试绕过。</div>
+          </div>
+          <input id="qmc-ekey-input" type="text" autocomplete="off" spellcheck="false" placeholder="粘贴对应账号的 EKey（Base64，可留空）" aria-label="QQ 音乐 EKey（可选）" style="width:100%;min-width:0;height:34px;padding:0 10px;border:1px solid var(--line-color);border-radius:8px;background:rgba(255,255,255,.7);color:var(--text-color);font:inherit;" />
+        </div>
       </section>
       <section class="settings-section">
         <h2 class="settings-section-title">关于</h2>
@@ -941,18 +1051,25 @@
   <div id="toast"></div>
 
   <script src="./musicfree-plugin-catalog.js"></script>
+  <script src="./vendor/crypto-js.js"></script>
   <script src="./js/app-state.js"></script>
   <script src="./js/app-foundation.js"></script>
+  <script src="./js/app-music-sources.js"></script>
+  <script src="./vendor/xz-decompress.js"></script>
+  <script src="./js/app-local-unlock.js"></script>
   <script src="./js/app-musicfree.js"></script>
   <script src="./js/app-library.js"></script>
+  <script src="./js/app-playlist-import.js"></script>
   <script src="./js/app-settings-native.js"></script>
   <script src="./js/app-tools.js"></script>
   <script src="./js/app-search.js"></script>
   <script src="./js/app-lyrics.js"></script>
   <script src="./js/app-playback.js"></script>
   <script src="./js/app-playlist.js"></script>
+  <script src="./js/app-source-recovery.js"></script>
   <script src="./js/app-events.js"></script>
   <script src="./js/app-rain.js"></script>
+  <script src="./js/app-experience.js"></script>
   <script src="./js/app-init.js"></script>
   <script>
     document.addEventListener('DOMContentLoaded',init);

@@ -1341,8 +1341,7 @@ footer {
 
 :root {
   --theme-hue: 334;
-  --solid-bg-color: #f1ecef;
-  --gradient-bg: linear-gradient(145deg, #f7edf1 0%, #eef0f4 52%, #edf3f1 100%);
+  --gradient-bg: #f2dfe7;
   --text-color: #413b40;
   --muted-color: #81777f;
   --accent-color: #ad718b;
@@ -2114,8 +2113,15 @@ body {
   --gradient-color-1: #f2dfe7;
   --gradient-color-2: #e1edf5;
   --gradient-color-3: #f2e2eb;
+  --gradient-color-4: #e8e4f3;
+  --gradient-color-5: #dfeef2;
+  --gradient-color-6: #f4e9dc;
+  --gradient-color-7: #e6e9f5;
   --gradient-angle: 135deg;
-  --gradient-bg: linear-gradient(var(--gradient-angle), var(--gradient-color-1) 0%, var(--gradient-color-2) 52%, var(--gradient-color-3) 100%);
+  --gradient-stops: var(--gradient-color-1) 0%, var(--gradient-color-2) 50%, var(--gradient-color-3) 100%;
+  --gradient-flow-stops: var(--gradient-color-1) 0%, var(--gradient-color-2) 16.667%, var(--gradient-color-3) 33.333%, var(--gradient-color-1) 50%, var(--gradient-color-2) 66.667%, var(--gradient-color-3) 83.333%, var(--gradient-color-1) 100%;
+  --gradient-flow-image: linear-gradient(var(--gradient-angle), var(--gradient-flow-stops));
+  --gradient-bg: linear-gradient(var(--gradient-angle), var(--gradient-stops));
   --accent-color: hsl(var(--theme-hue) 26% 56%);
   --highlight-color: hsl(calc(var(--theme-hue) + 30) 30% 62%);
   --accent-gradient: linear-gradient(135deg, color-mix(in srgb, var(--gradient-color-1) 76%, white), color-mix(in srgb, var(--gradient-color-2) 74%, white));
@@ -2129,8 +2135,6 @@ body {
   background: transparent;
   font-family: var(--app-font-family, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
 }
-body[data-background="solid"] { --gradient-bg: var(--solid-bg-color); }
-body[data-background="gradient"]::before { filter: hue-rotate(var(--gradient-hue-shift, 0deg)); }
 body::before {
   content: "";
   position: fixed;
@@ -2383,7 +2387,7 @@ svg.icon {
 .musicfree-row-action:disabled { opacity: .55; cursor: wait; }
 .settings-section { padding: 14px 0; border-bottom: 1px solid var(--line-color); }
 .settings-section:last-child { border-bottom: 0; }
-#solid-bg-row[hidden], #image-bg-row[hidden], #background-image-input { display: none; }
+#image-bg-row[hidden], #background-image-input { display: none; }
 .settings-section-title { margin: 0 0 11px; color: var(--text-color); font-size: calc(13px * var(--app-font-scale, 1)); font-weight: 700; }
 .settings-help { margin: 8px 0 0; color: var(--muted-color); font-size: calc(11px * var(--app-font-scale, 1)); line-height: 1.55; }
 .settings-row {
@@ -2515,14 +2519,6 @@ svg.icon {
   border-color: color-mix(in srgb, var(--accent-color) 55%, white);
   background: var(--accent-gradient);
   color: #514149;
-}
-#solid-background-color {
-  width: 42px;
-  height: 34px;
-  padding: 3px;
-  border: 1px solid var(--line-color);
-  border-radius: 9px;
-  background: white;
 }
 .settings-inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 #background-image-input { display: none; }
@@ -3068,6 +3064,7 @@ body[data-view="player"] .lyrics-empty {
   gap: 10px;
   margin-top: 12px;
 }
+#gradient-direction-control[hidden] { display: none !important; }
 .gradient-stop {
   display: grid;
   justify-items: center;
@@ -3391,10 +3388,6 @@ body[data-view="player"] .lyrics-empty { clear: none; }
 :root {
   --liquid-tone: var(--gradient-color-1, #f2dfe7);
   --liquid-tone-alt: var(--gradient-color-3, #f2e2eb);
-}
-body[data-background="solid"] {
-  --liquid-tone: var(--solid-bg-color);
-  --liquid-tone-alt: var(--solid-bg-color);
 }
 .search-panel,
 .playlist-panel,

@@ -57,6 +57,7 @@ try {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => {
+      window.__MUSIC_SQUARE_TEST_BRIDGE__ = true;
       localStorage.setItem('pikachu-music-lang', 'en');
       localStorage.setItem('pikachu-music-tree-collapsed', 'true');
       localStorage.setItem('pikachu-music-library-v1', JSON.stringify({

@@ -212,6 +212,7 @@ const state = {
   playlistBulkExpanded:false,
   playRequestId:0,
   playRetryState:null,
+  trackDetailPromises:new Map(),
   activeAudioPlayRequestId:0,
   nativePlayback:false,
   nativeEndHandled:false,
@@ -228,9 +229,24 @@ const state = {
   nativeSeekSequence:0
 };
 
+const APP_SETTINGS_KEY = 'musicsquare-app-settings-v1';
+function readSavedQmcEkey(){
+  try{
+    const saved=JSON.parse(localStorage.getItem(APP_SETTINGS_KEY)||'{}');
+    return typeof saved.qmcEkey==='string'?saved.qmcEkey.replace(/\s+/g,'').trim():'';
+  }catch(error){
+    return '';
+  }
+}
 const appSettings = {
   hue:334,
-  gradientColors:['#f2dfe7','#e1edf5','#f2e2eb'],
+  gradientColors:['#f2dfe7','#e1edf5','#f2e2eb','#e8e4f3','#dfeef2','#f4e9dc','#e6e9f5'],
+  gradientColorCount:3,
+  gradientDirections:{home:'diagonal',player:'diagonal'},
+  compactHome:false,
+  playerVisualMode:'vinyl',
+  memoryPhotoKeys:[],
+  memoryPhotoImages:[],
   waveformColor:'#ffffff',
   waveformBroken:false,
   unplayedLyricColor:'#9d98a0',
@@ -242,7 +258,6 @@ const appSettings = {
   rainUnderlay:true,
   lyricsFontSize:18,
   backgroundModes:{home:'gradient',player:'gradient'},
-  solidColors:{home:'#f1ecef',player:'#f1ecef'},
   backgroundTarget:'home',
   backgroundImages:{home:'',player:''},
   backgroundAssets:{home:'',player:''},
@@ -256,6 +271,7 @@ const appSettings = {
   floatingLyrics:false,
   systemFont:true,
   downloadLocation:'',
+  qmcEkey:readSavedQmcEkey(),
   audioEffectsEnabled:false,
   audioPreset:'flat',
   ambienceMode:'room',
@@ -269,23 +285,50 @@ const appSettings = {
 };
 
 const LIBRARY_STORAGE_KEY = 'pikachu-music-library-v1';
-const APP_SETTINGS_KEY = 'musicsquare-app-settings-v1';
 const FAVORITES_PLAYLIST_ID = '__favorites__';
 const PAGE_SIZE = 10;
 const MUSICFREE_BUNDLE_META = window.MUSICFREE_PLUGIN_META || {};
 const MUSICFREE_COMMIT = MUSICFREE_BUNDLE_META.githubCommit || '';
 const MUSICFREE_RAW_BASE = `https://raw.githubusercontent.com/hebijunge/musicfree-plugins/${MUSICFREE_COMMIT}/plugins/`;
 const MUSICFREE_CDN_BASE = `https://cdn.jsdelivr.net/gh/hebijunge/musicfree-plugins@${MUSICFREE_COMMIT}/plugins/`;
-const MUSICFREE_CATALOG = (MUSICFREE_BUNDLE_META.catalog || []).map(plugin=>({
+const MUSICFREE_CATALOG_CACHE_KEY = 'musicsquare-musicfree-catalog-v2';
+const MUSICFREE_BUNDLED_CATALOG = (MUSICFREE_BUNDLE_META.catalog || []).map(plugin=>({
   ...plugin,
   id:plugin.id||plugin.fileName.replace(/\.js$/i,''),
   category:plugin.category||'music',
   sourceLabel:plugin.sourceLabel||'GitHub 插件库'
 }));
-const MUSICFREE_CATEGORIES = MUSICFREE_BUNDLE_META.categories || [
-  {key:'common',label:'常用平台',count:MUSICFREE_CATALOG.length},
-  {key:'all',label:'全部音源',count:MUSICFREE_CATALOG.length}
+const MUSICFREE_BUNDLED_CATEGORIES = MUSICFREE_BUNDLE_META.categories || [
+  {key:'common',label:'常用平台',count:MUSICFREE_BUNDLED_CATALOG.length},
+  {key:'all',label:'全部音源',count:MUSICFREE_BUNDLED_CATALOG.length}
 ];
+function readMusicFreeCatalogCache(){
+  try{
+    const cached=JSON.parse(localStorage.getItem(MUSICFREE_CATALOG_CACHE_KEY)||'null');
+    if(!cached||cached.bundleCommit!==MUSICFREE_COMMIT||
+      !Array.isArray(cached.catalog)||!cached.catalog.length)return null;
+    const catalog=cached.catalog.filter(plugin=>
+      plugin&&typeof plugin.id==='string'&&typeof plugin.name==='string'&&
+      typeof plugin.fileName==='string'&&typeof plugin.version==='string'&&
+      typeof plugin.downloadUrl==='string'&&/^https:\/\//i.test(plugin.downloadUrl)
+    );
+    if(!catalog.length)return null;
+    const categories=Array.isArray(cached.categories)&&cached.categories.length
+      ?cached.categories
+      :MUSICFREE_BUNDLED_CATEGORIES;
+    return {
+      catalog,
+      categories,
+      checkedAt:Number(cached.checkedAt)||0,
+      network:Boolean(cached.network)
+    };
+  }catch(error){
+    return null;
+  }
+}
+const MUSICFREE_CATALOG_CACHE=readMusicFreeCatalogCache();
+let MUSICFREE_CATALOG=MUSICFREE_CATALOG_CACHE?.catalog||MUSICFREE_BUNDLED_CATALOG;
+let MUSICFREE_CATEGORIES=MUSICFREE_CATALOG_CACHE?.categories||MUSICFREE_BUNDLED_CATEGORIES;
 const MUSICFREE_PLUGIN_SOURCES = window.MUSICFREE_PLUGIN_SOURCES || {};
 const MUSICFREE_CORS_PROXY_TEMPLATES = [
   'https://corsproxy.io/?url={url}',
@@ -411,6 +454,9 @@ let localDbPromise = null;
 let musicFreeDbPromise = null;
 const musicFreeMemoryPlugins = new Map();
 let musicFreeCatalogPromise = null;
+let musicFreeCatalogLastRefresh = MUSICFREE_CATALOG_CACHE?.checkedAt||0;
+let musicFreeCatalogUsesNetwork = Boolean(MUSICFREE_CATALOG_CACHE?.network);
+let musicFreeCatalogRefreshWarning = '';
 let musicFreeWorker = null;
 let musicFreeWorkerPromise = null;
 let musicFreeWorkerFingerprint = '';
@@ -430,6 +476,8 @@ let musicFreeSearchFailures = [];
 let audioFx = null;
 let cropState = null;
 const backgroundObjectUrls = new Map();
+const memoryPhotoObjectUrls = new Map();
+const playbackResolutionCache = new Map();
 let playerReturnState = null;
 let pendingLocalDelete = null;
 let ringtonePickerState = null;

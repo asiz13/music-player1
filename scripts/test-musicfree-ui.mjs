@@ -18,6 +18,17 @@ const oldPlugin = {
   status: "installed",
   downloadUrl: "https://raw.githubusercontent.com/hebijunge/musicfree-plugins/master/plugins/qq-source.plugin.js"
 };
+const latestQQPluginCode = `module.exports = {
+  platform: "QQ音乐",
+  version: "1.9.47",
+  supportedSearchType: ["music"],
+  async search() {
+    return { isEnd: true, data: [] };
+  },
+  async getTopLists() {
+    return [{ title: "联网更新测试", data: [] }];
+  }
+};`;
 
 const mimeTypes = {
   ".css": "text/css; charset=utf-8",
@@ -63,7 +74,8 @@ try {
       if (message.type() === "error") browserErrors.push(`worker: ${message.text()}`);
     });
   });
-  await page.addInitScript(({ key, plugin }) => {
+  await page.addInitScript(({ key, plugin, latestQQPluginCode }) => {
+    window.__MUSIC_SQUARE_TEST_BRIDGE__ = true;
     if (!localStorage.getItem(key)) {
       localStorage.setItem(key, JSON.stringify({
         musicFreeEnabled: true,
@@ -71,9 +83,46 @@ try {
       }));
     }
     window.__musicFreeBridgeRequests = [];
+    window.__musicFreeOnlineRequests = [];
     window.MusicSquare = {
       musicFreeRequest: async request => {
         window.__musicFreeBridgeRequests.push(request);
+        const requestUrl = new URL(request.url);
+        if (requestUrl.pathname.endsWith("/mf-cats.json")) {
+          window.__musicFreeOnlineRequests.push(request.url);
+          return {
+            status: 200,
+            statusText: "OK",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              plugins: [{
+                file: "qq-source-v2.plugin.js",
+                name: "QQ音乐",
+                version: "1.9.47",
+                category: "common",
+                topQuality: "master"
+              }]
+            })
+          };
+        }
+        if (requestUrl.pathname.endsWith("/plugins.json")) {
+          window.__musicFreeOnlineRequests.push(request.url);
+          return {
+            status: 200,
+            statusText: "OK",
+            headers: { "content-type": "application/json" },
+            body: '{"plugins":[]}'
+          };
+        }
+        if (requestUrl.pathname.endsWith("/qq-source-v2.plugin.js")) {
+          window.__musicFreeOnlineRequests.push(request.url);
+          return {
+            status: 200,
+            statusText: "OK",
+            headers: { "content-type": "text/javascript; charset=utf-8" },
+            body: latestQQPluginCode
+          };
+        }
         return {
           status: 200,
           statusText: "OK",
@@ -82,7 +131,7 @@ try {
         };
       }
     };
-  }, { key: appSettingsKey, plugin: oldPlugin });
+  }, { key: appSettingsKey, plugin: oldPlugin, latestQQPluginCode });
 
   await page.goto(url, { waitUntil: "networkidle" });
   await page.locator("#search-sources-toggle").click({ force: true });
@@ -117,11 +166,27 @@ try {
   await page.locator("#musicfree-select-all").click();
   assert.equal(await page.locator("[data-musicfree-select]:checked").count(), 68);
 
+  await page.locator("#musicfree-category-select").selectOption("common");
+  await page.waitForFunction(() =>
+    document.querySelectorAll("[data-musicfree-select]").length === 7
+  );
+  assert.equal(await page.locator("[data-musicfree-select]:checked").count(), 7,
+    "Selected MusicFree plugins stay selected after switching categories");
+  await page.locator("#musicfree-category-select").selectOption("all");
+  await page.waitForFunction(() =>
+    document.querySelectorAll("[data-musicfree-select]").length === 68
+  );
+  assert.equal(await page.locator("[data-musicfree-select]:checked").count(), 68,
+    "Selected MusicFree plugins survive a round trip through another category");
+
   await page.evaluate(() => {
     document.querySelectorAll("[data-musicfree-select]").forEach(input => {
       input.checked = false;
     });
   });
+  const bundledQqSha = await page.evaluate(() =>
+    MUSICFREE_CATALOG.find(plugin => plugin.id === "qq-source.plugin")?.sha256
+  );
   await page.locator("#musicfree-update-all").click();
   try {
     await page.waitForFunction(() =>
@@ -134,7 +199,7 @@ try {
   }
   const updateStatus = await page.locator("#musicfree-import-status").innerText();
   if (browserErrors.length) console.error("Browser errors:", browserErrors);
-  assert.match(updateStatus, /已更新 1\/1/);
+  assert.match(updateStatus, /联网已更新 1\/1/);
 
   const updated = await page.evaluate(async () => ({
     id: appSettings.musicFreePlugins[0]?.id,
@@ -143,7 +208,11 @@ try {
     enabled: appSettings.musicFreeEnabled,
     runtimeMode: musicFreeRuntimeMode,
     runtimeCount: musicFreeRuntimeProviders.length,
-    topLists: await callMusicFreePlugin("topLists", "qq-source.plugin")
+    topLists: await callMusicFreePlugin("topLists", "qq-source.plugin"),
+    onlineRequests: window.__musicFreeOnlineRequests,
+    catalogId: MUSICFREE_CATALOG.find(plugin => plugin.name === "QQ音乐")?.id,
+    catalogVersion: MUSICFREE_CATALOG.find(plugin => plugin.name === "QQ音乐")?.version,
+    catalogSha256: MUSICFREE_CATALOG.find(plugin => plugin.name === "QQ音乐")?.sha256
   }));
   assert.equal(updated.id, "qq-source.plugin");
   assert.equal(updated.version, "1.9.47");
@@ -152,6 +221,13 @@ try {
   assert.equal(updated.runtimeMode, "worker");
   assert.equal(updated.runtimeCount, 1);
   assert.ok(Array.isArray(updated.topLists));
+  assert.equal(updated.catalogId, "qq-source-v2.plugin");
+  assert.equal(updated.catalogVersion, "1.9.47");
+  assert.ok(updated.catalogSha256);
+  assert.notEqual(updated.catalogSha256, bundledQqSha,
+    "Online updates replace a same-version script with the latest upstream code");
+  assert.ok(updated.onlineRequests.some(url => url.includes("mf-cats.json")));
+  assert.ok(updated.onlineRequests.some(url => url.includes("qq-source-v2.plugin.js")));
 
   await page.locator("#musicfree-category-select").selectOption("common");
   await page.waitForFunction(() =>
@@ -318,6 +394,19 @@ try {
   assert.equal(restoredLinked.id, linked.id, "Linked plugins keep a stable URL-derived ID");
   assert.equal(restoredLinked.linkUrl, linked.linkUrl);
   assert.equal(restoredLinked.status, "installed");
+
+  const restoredOnlineCatalog = await page.evaluate(async () => {
+    const plugin = appSettings.musicFreePlugins.find(item => item.id === "qq-source.plugin");
+    return {
+      catalogVersion: MUSICFREE_CATALOG.find(item => item.name === "QQ音乐")?.version,
+      catalogSha256: MUSICFREE_CATALOG.find(item => item.name === "QQ音乐")?.sha256,
+      pluginSha256: plugin?.sha256,
+      topLists: await callMusicFreePlugin("topLists", "qq-source.plugin")
+    };
+  });
+  assert.equal(restoredOnlineCatalog.catalogVersion, "1.9.47");
+  assert.equal(restoredOnlineCatalog.catalogSha256, restoredOnlineCatalog.pluginSha256);
+  assert.ok(Array.isArray(restoredOnlineCatalog.topLists));
 
   await page.locator("#search-sources-toggle").click({ force: true });
   await page.locator("#musicfree-import-open").click({ force: true });
