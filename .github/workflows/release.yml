@@ -22,7 +22,7 @@ jobs:
             artifacts: |
               release/SixDays-Windows-x64-Setup.exe
               release/SixDays-Windows-x64-Portable.exe
-          - os: macos-latest
+          - os: macos-15-intel
             label: macOS
             command: npm run desktop:build:mac
             artifacts: |
