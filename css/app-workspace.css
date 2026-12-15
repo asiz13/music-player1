@@ -310,6 +310,9 @@
   left: 0;
   z-index: 20;
   display: none;
+  max-height: min(70vh, 320px);
+  overflow-x: hidden;
+  overflow-y: auto;
   padding: 8px;
   border: 1px solid var(--line-color);
   border-radius: 14px;
@@ -318,9 +321,36 @@
   backdrop-filter: blur(22px);
 }
 
+/* Non-compact home: the source picker lives in the bottom dock, so open it
+   upward above the search row instead of pushing it off the bottom edge. */
+#dock-search-slot .source-row {
+  top: auto;
+  bottom: calc(100% + 8px);
+  z-index: 40;
+}
+
 .compact-search-host.sources-open .source-row,
 #dock-search-slot.sources-open .source-row {
   display: flex;
+}
+
+/* Compact home: the search action is plain text without a pill background or glow. */
+body[data-compact-home="true"] .compact-search-host .search-row .btn {
+  padding-inline: 8px;
+  border: 0;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  color: var(--text-color) !important;
+  text-shadow: none !important;
+  filter: none !important;
+}
+
+body[data-compact-home="true"] .compact-search-host .search-row .btn:hover,
+body[data-compact-home="true"] .compact-search-host .search-row .btn:active {
+  background: transparent !important;
+  box-shadow: none !important;
+  transform: none;
 }
 
 #app-dock {
@@ -396,7 +426,6 @@ body[data-compact-home="true"] .layout {
   background: rgba(128, 128, 128, .14) !important;
 }
 
-.player-mode-segmented,
 .background-mode {
   display: inline-grid;
   grid-auto-flow: column;
@@ -408,7 +437,6 @@ body[data-compact-home="true"] .layout {
   background: color-mix(in srgb, var(--glass-light) 72%, transparent);
 }
 
-.player-mode-segmented button,
 .background-mode button {
   min-height: 31px;
   padding: 4px 11px;
@@ -420,14 +448,12 @@ body[data-compact-home="true"] .layout {
   font-size: calc(11px * var(--app-font-scale, 1));
 }
 
-.player-mode-segmented button[aria-pressed="true"],
 .background-mode button[aria-pressed="true"] {
   background: var(--glass-light);
   color: var(--text-color);
   box-shadow: 0 3px 10px rgba(30, 24, 35, .12);
 }
 
-.memory-mode-settings[hidden] { display: none !important; }
 .settings-inline-actions {
   display: flex;
   align-items: center;
@@ -469,376 +495,6 @@ body[data-compact-home="true"] .layout {
   border: 0;
   border-radius: 7px;
   background: transparent;
-}
-
-/* Player: vinyl remains the default; every memory selector below is opt-in. */
-body[data-player-visual-mode="vinyl"] #memory-gallery { display: none !important; }
-
-body[data-player-visual-mode="memory"] .player-panel {
-  overflow: hidden;
-}
-
-body[data-player-visual-mode="memory"] .player-main {
-  display: grid !important;
-  min-height: 0;
-  flex: 1 1 auto;
-  /* Two equal tracks at every viewport: lyrics on the left, gallery on the right. */
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: clamp(10px, 2vw, 28px);
-  align-items: stretch;
-  align-self: stretch;
-}
-
-/* Pin both children to the single grid row. The <=560px legacy player rules
-   place .lyrics-container in grid-row 3, which would otherwise move the
-   gallery above the lyrics and stack them. */
-body[data-player-visual-mode="memory"] .player-main > .lyrics-container {
-  grid-column: 1 !important;
-  grid-row: 1 !important;
-  align-self: stretch;
-}
-
-body[data-player-visual-mode="memory"] .player-main > .memory-gallery {
-  grid-column: 2 !important;
-  grid-row: 1 !important;
-  align-self: stretch;
-}
-
-body[data-player-visual-mode="memory"] .lyrics-container {
-  display: block !important;
-  width: auto !important;
-  min-width: 0;
-  height: 100%;
-  padding: clamp(8px, 1.4vw, 18px) 0;
-  overflow: hidden;
-}
-
-body[data-player-visual-mode="memory"] .lyrics-inner {
-  display: block !important;
-  width: 100%;
-  height: 100%;
-  padding: 8px clamp(4px, 1vw, 14px) 72px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  perspective: none !important;
-  scroll-behavior: smooth;
-}
-
-body[data-view="player"][data-player-visual-mode="memory"] #track-info-tile {
-  /* Undo the sticky, right-floating ring-mode track tile: inside the memory
-     column it must sit in normal flow at the top of the lyrics list. */
-  position: static !important;
-  top: auto !important;
-  right: auto !important;
-  float: none !important;
-  z-index: auto;
-  display: block !important;
-  width: min(100%, 720px) !important;
-  max-width: 720px;
-  max-height: none;
-  min-height: 0;
-  margin: 0 0 14px;
-  padding: 0 8px 12px !important;
-  border-bottom: 1px solid var(--line-color);
-  border-radius: 0;
-  overflow: visible;
-  background: transparent;
-  shape-outside: none;
-  transform: none !important;
-}
-
-body[data-player-visual-mode="memory"] #track-info-tile .cover-wrapper,
-body[data-player-visual-mode="memory"] #track-info-tile .cover-waveform,
-body[data-player-visual-mode="memory"] #track-info-tile .track-tags {
-  display: none !important;
-}
-
-body[data-player-visual-mode="memory"] #track-info-tile .track-info-copy {
-  display: flex !important;
-  width: 100%;
-  align-items: flex-start;
-  flex-direction: column;
-  gap: 4px;
-  padding: 0 !important;
-  text-align: left !important;
-}
-
-body[data-view="player"][data-player-visual-mode="memory"] #track-info-tile .track-title {
-  max-height: none;
-  overflow: visible;
-  color: var(--text-color);
-  font-size: calc(14px * var(--app-font-scale, 1));
-  line-height: 1.35;
-  text-align: left !important;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-body[data-view="player"][data-player-visual-mode="memory"] #track-info-tile .track-artist {
-  margin-top: 2px;
-  color: var(--muted-color);
-  font-size: calc(11px * var(--app-font-scale, 1));
-  line-height: 1.35;
-  text-align: left !important;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-body[data-player-visual-mode="memory"] .lyrics-lines {
-  position: static !important;
-  display: block !important;
-  width: min(100%, 720px) !important;
-  max-width: 720px;
-  height: auto !important;
-  min-height: 0;
-  padding: 8px 8px 24px !important;
-  overflow: visible !important;
-  border-radius: 0 !important;
-  touch-action: pan-y !important;
-  transform: none !important;
-}
-
-body[data-player-visual-mode="memory"] .lyrics-line,
-body[data-player-visual-mode="memory"] .lyrics-line.active,
-body[data-player-visual-mode="memory"] .lyrics-line.selected {
-  position: relative !important;
-  display: block !important;
-  width: min(100%, 680px) !important;
-  min-height: 0;
-  margin: 0 0 10px !important;
-  padding: 7px 9px !important;
-  left: auto !important;
-  right: auto !important;
-  opacity: 1 !important;
-  transform: none !important;
-  text-align: left !important;
-  white-space: normal !important;
-  overflow: visible !important;
-  word-break: break-word;
-  font-size: calc(12px * var(--app-font-scale, 1)) !important;
-  line-height: 1.55 !important;
-}
-
-body[data-player-visual-mode="memory"] .lyrics-line.active {
-  padding: 9px 10px !important;
-  font-size: calc(15px * var(--app-font-scale, 1)) !important;
-  font-weight: 700;
-}
-
-body[data-player-visual-mode="memory"] .lyric-text,
-body[data-player-visual-mode="memory"] .lyrics-line .lyric-text {
-  display: block;
-  width: 100%;
-  max-width: 100%;
-  text-align: left;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-body[data-player-visual-mode="memory"] .lyrics-tools {
-  display: none !important;
-}
-
-.memory-gallery {
-  position: relative;
-  display: flex;
-  width: auto;
-  min-width: 0;
-  min-height: 0;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  overflow: hidden;
-  border-radius: clamp(14px, 2vw, 24px);
-  background:
-    radial-gradient(circle at 50% 40%, rgba(255, 255, 255, .12), transparent 56%),
-    rgba(22, 18, 27, .16);
-}
-
-.memory-gallery[hidden] { display: none !important; }
-
-.memory-gallery-stage {
-  position: relative;
-  display: grid;
-  width: 100%;
-  min-height: 300px;
-  flex: 1 1 auto;
-  place-items: center;
-  overflow: hidden;
-}
-
-.memory-photo-card {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  margin: 0;
-  padding: clamp(8px, 2vw, 22px);
-  place-items: center;
-  opacity: 0;
-  transform: scale(.92) rotate(-3deg);
-  transition: opacity .55s ease, transform .55s ease;
-  pointer-events: none;
-}
-
-.memory-photo-card.is-active {
-  z-index: 2;
-  opacity: 1;
-  transform: scale(1) rotate(0);
-  pointer-events: auto;
-}
-
-.memory-photo-disc {
-  position: relative;
-  display: grid;
-  width: min(88%, 510px);
-  aspect-ratio: 1;
-  place-items: center;
-  padding: clamp(10px, 3vw, 30px);
-  border: 2px solid rgba(255, 255, 255, .18);
-  border-radius: 50%;
-  background:
-    repeating-radial-gradient(circle, transparent 0 4px, rgba(255, 255, 255, .055) 5px 6px),
-    radial-gradient(circle at 38% 30%, #413a44 0 4%, #19171b 30%, #070607 72%);
-  box-shadow: 0 24px 54px rgba(15, 12, 18, .34), inset 0 0 0 8px rgba(255, 255, 255, .025);
-}
-
-.memory-photo-disc::before {
-  content: "";
-  position: absolute;
-  inset: 7%;
-  border: 1px solid rgba(255, 255, 255, .12);
-  border-radius: 50%;
-  pointer-events: none;
-}
-
-.memory-photo-disc::after {
-  content: "";
-  position: absolute;
-  width: 12%;
-  aspect-ratio: 1;
-  border: 5px solid rgba(255, 255, 255, .16);
-  border-radius: 50%;
-  background: #080708;
-  box-shadow: 0 0 0 5px rgba(255, 255, 255, .04);
-}
-
-.memory-photo-disc img {
-  display: block;
-  width: 76%;
-  aspect-ratio: 1;
-  object-fit: cover;
-  border: 4px solid rgba(255, 255, 255, .76);
-  border-radius: 50%;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, .28);
-}
-
-.memory-photo-card figcaption {
-  position: absolute;
-  right: clamp(6px, 2vw, 14px);
-  bottom: 8px;
-  left: clamp(6px, 2vw, 14px);
-  overflow: hidden;
-  color: var(--text-color);
-  font-size: calc(11px * var(--app-font-scale, 1));
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.memory-cover-fallback {
-  position: relative;
-  display: grid;
-  width: min(84%, 520px);
-  aspect-ratio: 1;
-  place-items: center;
-  padding: clamp(10px, 3vw, 32px);
-  border: 2px solid rgba(255, 255, 255, .18);
-  border-radius: 50%;
-  background:
-    repeating-radial-gradient(circle, transparent 0 4px, rgba(255, 255, 255, .05) 5px 6px),
-    #111013;
-  box-shadow: 0 24px 54px rgba(15, 12, 18, .3);
-}
-
-.memory-cover-fallback img,
-.memory-cover-placeholder {
-  display: grid;
-  width: 78%;
-  aspect-ratio: 1;
-  place-items: center;
-  object-fit: cover;
-  border: 4px solid rgba(255, 255, 255, .76);
-  border-radius: 19%;
-  background: color-mix(in srgb, var(--glass-light) 80%, transparent);
-  color: var(--text-color);
-}
-
-.memory-cover-placeholder .icon {
-  width: 30%;
-  height: 30%;
-}
-
-.memory-cover-ring {
-  position: absolute;
-  inset: 7%;
-  border: 1px solid rgba(255, 255, 255, .12);
-  border-radius: 50%;
-  pointer-events: none;
-}
-
-.memory-gallery-caption {
-  z-index: 3;
-  display: flex;
-  width: auto;
-  max-width: 100%;
-  min-width: 0;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding-inline: 14px;
-  text-align: center;
-}
-
-.memory-gallery-caption strong {
-  font-size: calc(13px * var(--app-font-scale, 1));
-}
-
-.memory-gallery-caption span {
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--muted-color);
-  font-size: calc(10px * var(--app-font-scale, 1));
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.memory-gallery-dots {
-  z-index: 3;
-  display: flex;
-  min-height: 18px;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding-bottom: 5px;
-}
-
-.memory-gallery-dots[hidden] { display: none !important; }
-
-.memory-gallery-dot {
-  width: 6px;
-  height: 6px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--text-color) 28%, transparent);
-  transition: width .2s ease, background .2s ease;
-}
-
-.memory-gallery-dot.is-active {
-  width: 18px;
-  border-radius: 999px;
-  background: var(--text-color);
 }
 
 body[data-view="player"] .layout {
@@ -933,186 +589,12 @@ body[data-view="player"] .player-controls {
     min-width: 146px;
   }
 
-  body[data-view="player"][data-player-visual-mode="memory"] .player-panel {
-    overflow-y: auto;
-  }
-
-  body[data-view="player"][data-player-visual-mode="memory"] .player-main {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    min-height: min(68vh, 560px);
-  }
-
-  body[data-view="player"][data-player-visual-mode="memory"] .lyrics-line,
-  body[data-view="player"][data-player-visual-mode="memory"] .lyrics-line.active {
-    font-size: calc(12px * var(--app-font-scale, 1)) !important;
-  }
-
-  body[data-view="player"][data-player-visual-mode="memory"] .lyrics-line.active {
-    font-size: calc(14px * var(--app-font-scale, 1)) !important;
-  }
-}
-
-@media (max-width: 480px) {
-  /* Narrow phones (390px: (372px content - 10px gap) / 2 = 181px per column)
-     keep the same left-lyrics / right-gallery layout as desktop. */
-  body[data-view="player"][data-player-visual-mode="memory"] .player-main {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 10px;
-    min-height: min(68vh, 560px);
-  }
-
-  body[data-view="player"][data-player-visual-mode="memory"] .lyrics-container {
-    padding: 4px 0;
-  }
-
-  body[data-view="player"][data-player-visual-mode="memory"] .lyrics-inner {
-    padding: 4px 4px 28px;
-  }
-
-  body[data-view="player"][data-player-visual-mode="memory"] #track-info-tile {
-    margin-bottom: 8px;
-    padding: 0 2px 8px !important;
-  }
-
-  body[data-view="player"][data-player-visual-mode="memory"] .lyrics-lines {
-    padding: 4px 2px 16px !important;
-  }
-
-  body[data-view="player"][data-player-visual-mode="memory"] .lyrics-line,
-  body[data-view="player"][data-player-visual-mode="memory"] .lyrics-line.active,
-  body[data-view="player"][data-player-visual-mode="memory"] .lyrics-line.selected {
-    margin: 0 0 6px !important;
-    padding: 6px 8px !important;
-  }
-
-  body[data-view="player"][data-player-visual-mode="memory"] .lyrics-line.active {
-    padding: 7px 8px !important;
-    font-size: calc(14px * var(--app-font-scale, 1)) !important;
-  }
-
-  body[data-player-visual-mode="memory"] .memory-gallery {
-    gap: 6px;
-  }
-
-  body[data-player-visual-mode="memory"] .memory-gallery-stage {
-    min-height: 200px;
-  }
-
-  body[data-player-visual-mode="memory"] .memory-photo-card {
-    padding: 8px 6px 24px;
-  }
-
-  body[data-player-visual-mode="memory"] .memory-photo-card figcaption {
-    right: 6px;
-    bottom: 5px;
-    left: 6px;
-    font-size: calc(10px * var(--app-font-scale, 1));
-  }
-
-  body[data-player-visual-mode="memory"] .memory-gallery-caption {
-    gap: 1px;
-    padding-inline: 6px;
-  }
-
-  body[data-player-visual-mode="memory"] .memory-gallery-caption span {
-    font-size: calc(10px * var(--app-font-scale, 1));
-  }
-
-  body[data-player-visual-mode="memory"] .memory-gallery-dots {
-    min-height: 16px;
-    padding-bottom: 2px;
-  }
-
-  body[data-player-visual-mode="memory"] .memory-photo-disc,
-  body[data-player-visual-mode="memory"] .memory-cover-fallback {
-    padding: 10px;
-  }
 }
 
 /* Short landscape screens: the fixed transport bar sits over the panel, so
-   reserve its height and keep the gallery short enough to stay clickable. */
+   reserve its height for the player controls. */
 @media (orientation: landscape) and (max-height: 700px) {
   body[data-view="player"] .player-panel {
     padding: 10px 12px;
-  }
-
-  body[data-view="player"][data-player-visual-mode="memory"] .player-panel {
-    padding: 10px 12px calc(116px + env(safe-area-inset-bottom));
-  }
-
-  body[data-view="player"][data-player-visual-mode="memory"] .player-main {
-    gap: 12px;
-    min-height: 0;
-  }
-
-  body[data-view="player"][data-player-visual-mode="memory"] .lyrics-container {
-    padding: 4px 0;
-  }
-
-  body[data-view="player"][data-player-visual-mode="memory"] .lyrics-inner {
-    padding-bottom: 24px;
-  }
-
-  body[data-player-visual-mode="memory"] .memory-gallery {
-    gap: 8px;
-  }
-
-  body[data-player-visual-mode="memory"] .memory-gallery-stage {
-    min-height: 120px;
-  }
-
-  body[data-player-visual-mode="memory"] .memory-photo-card {
-    padding: 8px 12px 22px;
-  }
-
-  body[data-player-visual-mode="memory"] .memory-photo-card figcaption {
-    right: 8px;
-    bottom: 4px;
-    left: 8px;
-    font-size: calc(10px * var(--app-font-scale, 1));
-  }
-
-  body[data-player-visual-mode="memory"] .memory-gallery-caption {
-    gap: 0;
-    padding-inline: 8px;
-  }
-
-  body[data-player-visual-mode="memory"] .memory-gallery-caption strong {
-    font-size: calc(12px * var(--app-font-scale, 1));
-    line-height: 1.25;
-  }
-
-  body[data-player-visual-mode="memory"] .memory-gallery-caption span {
-    font-size: calc(9px * var(--app-font-scale, 1));
-    line-height: 1.25;
-  }
-
-  body[data-player-visual-mode="memory"] .memory-gallery-dots {
-    min-height: 16px;
-    padding-bottom: 2px;
-  }
-
-  body[data-view="player"][data-player-visual-mode="memory"] #track-info-tile .track-title {
-    font-size: calc(13px * var(--app-font-scale, 1));
-  }
-
-  body[data-view="player"][data-player-visual-mode="memory"] #track-info-tile .track-artist {
-    font-size: calc(10px * var(--app-font-scale, 1));
-  }
-}
-
-/* The disc stays square only while both axes fit; container query units keep
-   it inside the stage on short landscape screens instead of clipping it. */
-@supports (width: 1cqh) {
-  .memory-gallery-stage {
-    container-type: size;
-  }
-
-  body[data-player-visual-mode="memory"] .memory-photo-disc {
-    width: min(88%, 510px, calc(100cqh - 44px));
-  }
-
-  body[data-player-visual-mode="memory"] .memory-cover-fallback {
-    width: min(84%, 520px, calc(100cqh - 44px));
   }
 }

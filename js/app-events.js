@@ -788,6 +788,29 @@ function setupEvents(){
     input.addEventListener('input',event=>setGradientColor(slot,event.target.value));
     input.addEventListener('change',()=>syncNativeSettings(false));
   });
+  document.querySelectorAll('.gradient-ratio-input').forEach(input=>{
+    const slot=Number(String(input.id||'').replace(/^gradient-ratio-/,''))-1;
+    if(!Number.isInteger(slot)||slot<0||slot>6)return;
+    input.addEventListener('input',event=>{
+      if(input.disabled)return;
+      // Keep the previous share while the field is empty so typing is not interrupted.
+      if(String(event.target.value).trim()==='')return;
+      setGradientRatio(slot,event.target.value);
+    });
+    input.addEventListener('change',event=>{
+      if(input.disabled)return;
+      if(String(event.target.value).trim()===''||!setGradientRatio(slot,event.target.value)){
+        // Empty or invalid edits revert the input to the last valid share.
+        applyGradientColors(false);
+      }
+    });
+  });
+  $('gradient-color-count').addEventListener('change',event=>{
+    appSettings.gradientColorCount=clampGradientColorCount(event.target.value,3);
+    resetGradientRatios(appSettings.gradientColorCount);
+    applyGradientColors(true);
+    syncNativeSettings(false);
+  });
   $('gradient-reset-btn').addEventListener('click',resetGradientColors);
   $('waveform-color').addEventListener('input',event=>{
     appSettings.waveformColor=event.target.value;

@@ -134,6 +134,7 @@ function setBackgroundTarget(target){
 }
 
 const GRADIENT_DEFAULT_COLORS=['#f2dfe7','#e1edf5','#f2e2eb','#e8e4f3','#dfeef2','#f4e9dc','#e6e9f5'];
+const GRADIENT_DEFAULT_RATIOS=[34,33,33,25,20,17,15];
 const THEME_PRESET_HUES={orchid:334,citrus:28,lagoon:168};
 const GRADIENT_COLOR_PATTERN=/^#[0-9a-f]{6}$/i;
 /* Keeps the unquantized HSL targets for each slot so fast pointer drags do not
@@ -157,6 +158,92 @@ function clampGradientColorCount(value,fallback=3){
   const number=Number(value);
   if(!Number.isFinite(number))return fallback;
   return Math.max(1,Math.min(7,Math.round(number)));
+}
+
+function parseGradientRatioNumber(value){
+  if(typeof value==='number')return Number.isFinite(value)?value:NaN;
+  if(typeof value==='string'&&value.trim()!==''){
+    const number=Number(value);
+    return Number.isFinite(number)?number:NaN;
+  }
+  return NaN;
+}
+
+function splitEqualGradientRatios(count){
+  const total=clampGradientColorCount(count,3);
+  const base=Math.floor(100/total);
+  const remainder=100-base*total;
+  return Array.from({length:total},(_,index)=>base+(index<remainder?1:0));
+}
+
+function equalGradientRatios(count){
+  const total=clampGradientColorCount(count,3);
+  const equal=splitEqualGradientRatios(total);
+  return Array.from({length:7},(_,index)=>
+    index<total?equal[index]:GRADIENT_DEFAULT_RATIOS[index]
+  );
+}
+
+function normalizeActiveGradientRatios(values,count){
+  const total=clampGradientColorCount(count,3);
+  if(total===1)return [100];
+  const parsed=Array.from({length:total},(_,index)=>parseGradientRatioNumber(values?.[index]));
+  if(parsed.some(value=>!Number.isFinite(value)))return null;
+  const clamped=parsed.map(value=>Math.max(0,Math.min(100,value)));
+  const sum=clamped.reduce((totalValue,value)=>totalValue+value,0);
+  if(sum<=0)return null;
+  const scaled=clamped.map(value=>value/sum*100);
+  const shares=scaled.map(Math.floor);
+  const leftover=100-shares.reduce((totalValue,value)=>totalValue+value,0);
+  const order=scaled.map((value,index)=>({index,fraction:value-Math.floor(value)}))
+    .sort((first,second)=>second.fraction-first.fraction||first.index-second.index);
+  for(let step=0;step<leftover;step+=1){
+    shares[order[step%total].index]+=1;
+  }
+  return shares;
+}
+
+/* Returns a full 7-slot integer ratio list. Active slots always sum to 100;
+ * forceEqual keeps the legacy equal-spacing behavior for custom=false. */
+function normalizeGradientRatios(values,count,forceEqual=false){
+  const total=clampGradientColorCount(count,3);
+  const fallback=equalGradientRatios(total);
+  if(forceEqual)return fallback;
+  const active=normalizeActiveGradientRatios(values,total);
+  if(!active)return fallback;
+  return Array.from({length:7},(_,index)=>{
+    if(index<total)return active[index];
+    const saved=parseGradientRatioNumber(values?.[index]);
+    return Number.isFinite(saved)
+      ?Math.max(0,Math.min(100,Math.round(saved)))
+      :GRADIENT_DEFAULT_RATIOS[index];
+  });
+}
+
+function resolveLoadedGradientRatios(savedRatios,savedCustom,count){
+  const total=clampGradientColorCount(count,3);
+  const fallback=equalGradientRatios(total);
+  if(!Array.isArray(savedRatios)||!savedRatios.length||total<=1){
+    return {ratios:fallback,custom:false};
+  }
+  const active=normalizeActiveGradientRatios(savedRatios,total);
+  if(!active)return {ratios:fallback,custom:false};
+  const custom=Boolean(savedCustom);
+  if(!custom)return {ratios:fallback,custom:false};
+  const ratios=Array.from({length:7},(_,index)=>{
+    if(index<total)return active[index];
+    const saved=parseGradientRatioNumber(savedRatios[index]);
+    return Number.isFinite(saved)
+      ?Math.max(0,Math.min(100,Math.round(saved)))
+      :GRADIENT_DEFAULT_RATIOS[index];
+  });
+  return {ratios,custom};
+}
+
+function resetGradientRatios(count=appSettings.gradientColorCount){
+  appSettings.gradientRatios=equalGradientRatios(count);
+  appSettings.gradientRatiosCustom=false;
+  return appSettings.gradientRatios;
 }
 
 function hexToHsl(color){
@@ -269,20 +356,54 @@ function setHue(value,save=true){
   applyGradientColors(save);
 }
 
-function gradientStopsForColors(colors){
+function gradientStopsForColors(colors,ratios=[],custom=false){
   const first=colors[0]||GRADIENT_DEFAULT_COLORS[0];
   if(colors.length<=1)return `${first} 0%, ${first} 100%`;
-  return colors.map((color,index)=>
-    `${color} ${Math.round(index/(colors.length-1)*1000)/10}%`
-  ).join(', ');
+  if(!custom){
+    return colors.map((color,index)=>
+      `${color} ${Math.round(index/(colors.length-1)*1000)/10}%`
+    ).join(', ');
+  }
+  /* Custom shares: c1 0%, c2 at s1, c3 at s1+s2, ..., cN at s1+...+s(N-1),
+   * then the last color repeated at 100% for its solid plateau. */
+  const shares=normalizeActiveGradientRatios(ratios,colors.length)
+    ||splitEqualGradientRatios(colors.length);
+  const stops=[`${colors[0]} 0%`];
+  let cumulative=0;
+  for(let index=1;index<colors.length;index+=1){
+    cumulative+=shares[index-1];
+    stops.push(`${colors[index]} ${Math.round(cumulative*10)/10}%`);
+  }
+  stops.push(`${colors[colors.length-1]} 100%`);
+  return stops.join(', ');
 }
 
-function colorFlowStopsForColors(colors){
+function colorFlowStopsForColors(colors,ratios=[],custom=false){
   if(colors.length<=1)return gradientStopsForColors(colors);
-  const flowColors=[...colors,...colors,colors[0]];
-  return flowColors.map((color,index)=>
-    `${color} ${Math.round(index/(flowColors.length-1)*1000)/10}%`
-  ).join(', ');
+  if(!custom){
+    const flowColors=[...colors,...colors,colors[0]];
+    return flowColors.map((color,index)=>
+      `${color} ${Math.round(index/(flowColors.length-1)*1000)/10}%`
+    ).join(', ');
+  }
+  /* Custom flow: one proportional cycle over 0-50% and a repeat over 50-100%,
+   * keeping the 2N+1 stop shape used by equal shares. */
+  const shares=normalizeActiveGradientRatios(ratios,colors.length)
+    ||splitEqualGradientRatios(colors.length);
+  const stops=[`${colors[0]} 0%`];
+  let cumulative=0;
+  for(let index=1;index<colors.length;index+=1){
+    cumulative+=shares[index-1];
+    stops.push(`${colors[index]} ${Math.round(cumulative*5)/10}%`);
+  }
+  stops.push(`${colors[0]} 50%`);
+  cumulative=0;
+  for(let index=1;index<colors.length;index+=1){
+    cumulative+=shares[index-1];
+    stops.push(`${colors[index]} ${Math.round(500+cumulative*5)/10}%`);
+  }
+  stops.push(`${colors[0]} 100%`);
+  return stops.join(', ');
 }
 
 function applyGradientPalette(target=currentBackgroundTarget()){
@@ -297,8 +418,12 @@ function applyGradientPalette(target=currentBackgroundTarget()){
   }
   const direction=gradientDirectionFor(page);
   const angle=direction==='vertical'?'180deg':'135deg';
-  const stops=gradientStopsForColors(colors);
-  const flowStops=colorFlowStopsForColors(colors);
+  const customRatio=Boolean(appSettings.gradientRatiosCustom)&&count>1;
+  const ratios=normalizeGradientRatios(appSettings.gradientRatios,count,!customRatio);
+  appSettings.gradientRatios=ratios;
+  appSettings.gradientRatiosCustom=customRatio;
+  const stops=gradientStopsForColors(colors,ratios,customRatio);
+  const flowStops=colorFlowStopsForColors(colors,ratios,customRatio);
   document.body.style.setProperty('--gradient-angle',angle);
   document.body.style.setProperty('--gradient-stops',stops);
   document.body.style.setProperty('--gradient-flow-stops',flowStops);
@@ -325,19 +450,35 @@ function gradientStopLabel(index,count){
 function applyGradientColors(save=true){
   const count=clampGradientColorCount(appSettings.gradientColorCount,3);
   appSettings.gradientColorCount=count;
+  const customRatio=Boolean(appSettings.gradientRatiosCustom)&&count>1;
+  appSettings.gradientRatiosCustom=customRatio;
+  appSettings.gradientRatios=normalizeGradientRatios(
+    appSettings.gradientRatios,
+    count,
+    !customRatio
+  );
   syncGradientColorStates();
   for(let index=0;index<7;index++){
     const color=normalizeGradientColor(appSettings.gradientColors[index],GRADIENT_DEFAULT_COLORS[index]);
     appSettings.gradientColors[index]=color;
+    const stopLabel=gradientStopLabel(index,count);
     const input=$(`gradient-color-${index+1}`);
     if(input){
       input.value=color;
+      input.setAttribute('aria-label',count===1?'渐变底色':`渐变${stopLabel}`);
       const stop=input.closest('.gradient-stop');
       if(stop){
         stop.toggleAttribute('hidden',index>=count);
+        stop.classList.toggle('is-single',count===1&&index===0);
         const label=stop.querySelector('span');
-        if(label)label.textContent=gradientStopLabel(index,count);
+        if(label)label.textContent=stopLabel;
       }
+    }
+    const ratioInput=$(`gradient-ratio-${index+1}`);
+    if(ratioInput){
+      ratioInput.value=String(appSettings.gradientRatios[index]??GRADIENT_DEFAULT_RATIOS[index]);
+      ratioInput.disabled=count===1||index>=count;
+      ratioInput.setAttribute('aria-label',`${stopLabel}占比`);
     }
   }
   applyGradientPalette(currentBackgroundTarget());
@@ -361,6 +502,49 @@ function setGradientColor(index,color){
   appSettings.hue=hueOfGradientColor(next);
   updateHueWheel();
   applyGradientColors(true);
+}
+
+/* Edits one active share to X and redistributes 100-X among the other active
+ * colors in proportion to their previous shares (equal split when they sum to
+ * zero). Ratios are kept as integers that always total 100. */
+function setGradientRatio(index,value){
+  const count=clampGradientColorCount(appSettings.gradientColorCount,3);
+  if(count<=1)return false;
+  const slot=Math.round(Number(index));
+  if(!Number.isInteger(slot)||slot<0||slot>=count)return false;
+  const parsed=parseGradientRatioNumber(value);
+  if(!Number.isFinite(parsed))return false;
+  const target=Math.max(0,Math.min(100,Math.round(parsed)));
+  const current=appSettings.gradientRatiosCustom
+    ?normalizeGradientRatios(appSettings.gradientRatios,count,false)
+    :equalGradientRatios(count);
+  const next=current.slice();
+  const others=[];
+  for(let position=0;position<count;position+=1){
+    if(position!==slot)others.push(position);
+  }
+  const remaining=100-target;
+  const otherTotal=others.reduce((total,position)=>total+current[position],0);
+  const weights=otherTotal>0
+    ?others.map(position=>current[position])
+    :others.map(()=>1);
+  const weightTotal=weights.reduce((total,weight)=>total+weight,0);
+  const exact=others.map((position,order)=>
+    weightTotal>0?remaining*weights[order]/weightTotal:remaining/others.length
+  );
+  const shares=exact.map(share=>Math.floor(share));
+  const leftover=remaining-shares.reduce((total,share)=>total+share,0);
+  const order=exact.map((share,position)=>({position,fraction:share-Math.floor(share)}))
+    .sort((first,second)=>second.fraction-first.fraction||first.position-second.position);
+  for(let step=0;step<leftover;step+=1){
+    shares[order[step%order.length].position]+=1;
+  }
+  next[slot]=target;
+  others.forEach((position,orderIndex)=>{next[position]=shares[orderIndex];});
+  appSettings.gradientRatios=normalizeGradientRatios(next,count,false);
+  appSettings.gradientRatiosCustom=true;
+  applyGradientColors(true);
+  return true;
 }
 
 function applyWaveformColor(save=true){
@@ -415,6 +599,7 @@ function applyWaveformBroken(save=true){
 function resetGradientColors(){
   appSettings.gradientColors=[...GRADIENT_DEFAULT_COLORS];
   appSettings.gradientColorCount=3;
+  resetGradientRatios(3);
   appSettings.hue=THEME_PRESET_HUES.orchid;
   gradientColorStates=[];
   applyGradientColors(false);
@@ -554,6 +739,13 @@ function loadAppSettings(){
         appSettings.gradientColorCount=1;
       }
     }
+    const loadedGradientRatios=resolveLoadedGradientRatios(
+      saved.gradientRatios,
+      saved.gradientRatiosCustom,
+      appSettings.gradientColorCount
+    );
+    appSettings.gradientRatios=loadedGradientRatios.ratios;
+    appSettings.gradientRatiosCustom=loadedGradientRatios.custom;
     if(saved.backgroundImages&&typeof saved.backgroundImages==='object'){
       for(const target of ['home','player']){
         if(typeof saved.backgroundImages[target]==='string')appSettings.backgroundImages[target]=saved.backgroundImages[target];
@@ -576,15 +768,6 @@ function loadAppSettings(){
     if(typeof saved.playerStageCollapsed==='boolean')appSettings.playerStageCollapsed=saved.playerStageCollapsed;
     if(typeof saved.playerControlsCollapsed==='boolean')appSettings.playerControlsCollapsed=saved.playerControlsCollapsed;
     if(typeof saved.compactHome==='boolean')appSettings.compactHome=saved.compactHome;
-    if(['vinyl','memory'].includes(saved.playerVisualMode))appSettings.playerVisualMode=saved.playerVisualMode;
-    if(Array.isArray(saved.memoryPhotoKeys)){
-      appSettings.memoryPhotoKeys=saved.memoryPhotoKeys.filter(key=>typeof key==='string'&&key).slice(0,24);
-    }
-    if(Array.isArray(saved.memoryPhotoImages)){
-      appSettings.memoryPhotoImages=saved.memoryPhotoImages
-        .filter(name=>typeof name==='string')
-        .slice(0,24);
-    }
     if(typeof saved.keepAlive==='boolean')appSettings.keepAlive=saved.keepAlive;
     if(typeof saved.floatingLyrics==='boolean')appSettings.floatingLyrics=saved.floatingLyrics;
     if(typeof saved.systemFont==='boolean')appSettings.systemFont=saved.systemFont;

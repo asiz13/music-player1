@@ -45,7 +45,6 @@ async function init(){
   updateDockNavigation();
   updatePlayerStageUI();
   syncNativeSettings();
-  void restoreMemoryPhotos();
   connectNativePlayback();
   connectNativeFloatingCommands();
   window.addEventListener('pagehide',()=>{

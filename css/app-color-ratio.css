@@ -1,0 +1,107 @@
+/* Gradient color stops with per-color proportion inputs. */
+
+.gradient-color-row {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)) !important;
+  gap: 8px !important;
+  align-items: stretch !important;
+}
+
+.gradient-color-row .gradient-stop {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--line-color);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--glass-light) 60%, transparent);
+}
+
+.gradient-color-row .gradient-stop[hidden] {
+  display: none !important;
+}
+
+.gradient-stop-color {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.gradient-stop-color > span {
+  overflow: hidden;
+  color: var(--muted-color);
+  font-size: calc(10px * var(--app-font-scale, 1));
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gradient-color-row .gradient-stop-color input[type="color"] {
+  width: 100%;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+}
+
+.gradient-ratio {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 3px;
+  color: var(--muted-color);
+  font-size: calc(10px * var(--app-font-scale, 1));
+}
+
+.gradient-ratio > span {
+  flex: 0 0 auto;
+  font-size: calc(9px * var(--app-font-scale, 1));
+  white-space: nowrap;
+}
+
+.gradient-ratio input {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 2px 4px;
+  border: 1px solid var(--line-color);
+  border-radius: 7px;
+  outline: none;
+  background: color-mix(in srgb, var(--field-bg, #fff) 72%, transparent);
+  color: var(--text-color);
+  font: inherit;
+  font-size: calc(11px * var(--app-font-scale, 1));
+  text-align: center;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.gradient-ratio input::-webkit-inner-spin-button,
+.gradient-ratio input::-webkit-outer-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+
+.gradient-ratio input:focus {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color) 22%, transparent);
+}
+
+.gradient-ratio input:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.gradient-stop.is-single .gradient-ratio {
+  opacity: .6;
+}
+
+@media (max-width: 560px) {
+  .gradient-color-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}

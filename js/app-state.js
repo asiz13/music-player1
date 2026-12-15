@@ -242,11 +242,10 @@ const appSettings = {
   hue:334,
   gradientColors:['#f2dfe7','#e1edf5','#f2e2eb','#e8e4f3','#dfeef2','#f4e9dc','#e6e9f5'],
   gradientColorCount:3,
+  gradientRatios:[34,33,33,25,20,17,15],
+  gradientRatiosCustom:false,
   gradientDirections:{home:'diagonal',player:'diagonal'},
   compactHome:false,
-  playerVisualMode:'vinyl',
-  memoryPhotoKeys:[],
-  memoryPhotoImages:[],
   waveformColor:'#ffffff',
   waveformBroken:false,
   unplayedLyricColor:'#9d98a0',
@@ -476,7 +475,6 @@ let musicFreeSearchFailures = [];
 let audioFx = null;
 let cropState = null;
 const backgroundObjectUrls = new Map();
-const memoryPhotoObjectUrls = new Map();
 const playbackResolutionCache = new Map();
 let playerReturnState = null;
 let pendingLocalDelete = null;

@@ -376,10 +376,6 @@ function lyricLineGap(){
 
 function positionLyricsRing(){
   if(document.body.dataset.view!=='player'||!dom.lyricsInner||!dom.lyricsLines)return;
-  if(appSettings.playerVisualMode==='memory'&&typeof positionMemoryLyrics==='function'){
-    positionMemoryLyrics();
-    return;
-  }
   const lines=Array.from(dom.lyricsLines.querySelectorAll('.lyrics-line'));
   if(!lines.length)return;
   const wrap=dom.lyricsInner;

@@ -283,7 +283,7 @@ async function readState() {
       visibleStops: [...document.querySelectorAll('.gradient-stop')]
         .filter(stop => !stop.hidden && getComputedStyle(stop).display !== 'none')
         .map(stop => stop.querySelector('input')?.id || ''),
-      stopLabels: [...document.querySelectorAll('.gradient-stop span')].map(span => span.textContent.trim()),
+      stopLabels: [...document.querySelectorAll('.gradient-stop .gradient-stop-color > span')].map(span => span.textContent.trim()),
       count: document.getElementById('gradient-color-count')?.value,
       direction: directionSelect?.value,
       directionDisabled: Boolean(directionSelect?.disabled),
